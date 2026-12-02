@@ -7,6 +7,7 @@ import { Suspense } from 'react';
 const LINKS = [
   { href: '/', label: 'Map' },
   { href: '/locations', label: 'All locations' },
+  { href: '/contact', label: 'Contact' },
 ];
 
 function Links({ pathname }: { pathname: string | null }) {

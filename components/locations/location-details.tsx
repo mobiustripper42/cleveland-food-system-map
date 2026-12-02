@@ -1,6 +1,9 @@
+import { Mail } from 'lucide-react';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CategoryIcon } from '@/components/locations/category-icon';
 import { ContactCard } from '@/components/locations/contact-card';
+import { contactHref } from '@/lib/contact';
 import { directionsUrl, formatSchedule } from '@/lib/format';
 import {
   CATEGORY_COLORS,
@@ -135,6 +138,17 @@ export default function LocationDetails({
             />
           </section>
         )}
+
+        {/* Always shown: with no primary contact it goes to the editors. */}
+        <p className={detailClasses.field}>
+          <Link
+            href={contactHref(location.id)}
+            className={`${detailClasses.link} gap-1.5`}
+          >
+            <Mail aria-hidden className="size-4 shrink-0" />
+            Send a message
+          </Link>
+        </p>
 
         {location.schedules.length > 0 && (
           <ul className="mt-3 list-none p-0" aria-label="Hours">

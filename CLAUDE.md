@@ -39,6 +39,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── layout.tsx        # Root layout + site metadata; icon.svg = favicon
 │   ├── (site)/           # Home `/`: layout.tsx = nav + top/footer site sections; page.tsx (server, Drizzle) → MapClient.tsx ('use client'). `/map` 308s here; `/?location=<id>` opens that panel
 │   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD); [id]/edit/ = edit page (editors + that location's owners) incl. People (contacts + owners in one list); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = upload/remove files
+│   │   └── contact/      # Public contact form: `/contact` (editors) or `/contact?location=<id>` (primary contact, else editors). Email only, nothing stored
 │   ├── sitemap.ts, robots.ts # / + /locations + every published /locations/<id>
 │   ├── admin/            # Editors only: index of admin tools; sections/ (site_sections HTML), editors/ (add/remove editors) — server actions via asUser
 │   ├── login/            # Sign-in / sign-up page (email code default, passkey, password, Google, Facebook)
@@ -66,7 +67,9 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── auth.ts           # BetterAuth server config (server-only)
 │   ├── auth-client.ts    # BetterAuth React client, for 'use client' code
 │   ├── session.ts        # getSession() — the one way server code reads the session
-│   ├── email.ts          # Resend sender (one-time codes)
+│   ├── email.ts          # Resend sender (one-time codes, contact form)
+│   ├── contact.ts        # CONTACT_LIMITS, contactHref (client + server)
+│   ├── contact-token.ts  # contact-form timing token (HMAC on BETTER_AUTH_SECRET; <3s or >24h = bot)
 │   └── utils.ts
 ├── proxy.ts              # Next 16 proxy (formerly middleware) — default-deny, optimistic session-cookie check
 ├── scripts/
@@ -221,6 +224,9 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   `startProfileUpload`, PUTs straight to R2, then `finishProfileUpload` HEAD-checks the objects and swaps the
   row. Old objects are removed by `sweepPrefix` after commit (it also clears abandoned uploads older than 15 min).
   Never delete a `location_files` row without sweeping its prefix
+- Contact form (`app/(site)/contact/`): mails the location's primary contact (`getContactRecipient`, private email
+  included — mailer only, never rendered), else every verified editor (`getEditorEmails`). Sender is Reply-To. Spam:
+  honeypot `website` field + timing token; trapped submits get a fake "sent"
 - Unauthenticated access: `proxy.ts` is default-deny; public routes are allowlisted there
 
 ---

@@ -5,9 +5,10 @@ import { Resend } from 'resend';
 let resend: Resend | undefined;
 
 export async function sendEmail(message: {
-  to: string;
+  to: string | string[];
   subject: string;
   text: string;
+  replyTo?: string;
 }) {
   resend ??= new Resend(process.env.RESEND_API_KEY);
   const { error } = await resend.emails.send({

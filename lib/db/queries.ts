@@ -504,3 +504,43 @@ export async function getOwnContact(userId: string) {
   );
   return row ?? null;
 }
+
+/**
+ * Where a contact-form message about this location goes: its primary
+ * contact's email, shared publicly or not. Published locations only. Reads
+ * with `db` (bypasses RLS) by design — the email goes only to the mailer in
+ * app/(site)/contact/actions.ts, never to a page or the client.
+ */
+export async function getContactRecipient(
+  locationId: string,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ email: contacts.email })
+    .from(locationContacts)
+    .innerJoin(contacts, eq(locationContacts.contact_id, contacts.id))
+    .innerJoin(locations, eq(locationContacts.location_id, locations.id))
+    .where(
+      and(
+        eq(locationContacts.location_id, locationId),
+        eq(locationContacts.is_primary, true),
+        eq(locations.status, 'published'),
+        sql`nullif(btrim(${contacts.email}), '') is not null`,
+      ),
+    )
+    .limit(1);
+  return row?.email ?? null;
+}
+
+/**
+ * Every editor's verified email: contact-form fallback when a location has no
+ * primary contact, and the recipient for general messages. Mailer-only, like
+ * getContactRecipient.
+ */
+export async function getEditorEmails(): Promise<string[]> {
+  const rows = await db
+    .select({ email: user.email })
+    .from(editors)
+    .innerJoin(user, eq(editors.user_id, user.id))
+    .where(eq(user.emailVerified, true));
+  return rows.map((r) => r.email);
+}
