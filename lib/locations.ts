@@ -58,6 +58,7 @@ export const LOCATION_FIELDS = [
   'zip',
   'ward',
   'website',
+  'social_links',
   'notes',
 ] as const;
 export type LocationField = (typeof LOCATION_FIELDS)[number];
@@ -67,6 +68,8 @@ export const LOCATION_LIMITS = {
   street: 200,
   city: 100,
   website: 500,
+  /** Raw editor HTML (Lexical markup is wordy); sanitizing shrinks it. */
+  social_links: 10_000,
   notes: 5000,
 } as const;
 
@@ -146,6 +149,8 @@ export function parseLocationForm(formData: FormData): ParseResult {
   const zip = str('zip') || null;
   if (zip && !ZIP_PATTERN.test(zip)) errors.zip = '5 digits, e.g. 44113.';
   const notes = optional('notes');
+  // HTML from the rich-text editor; the server action sanitizes it.
+  const social_links = optional('social_links');
 
   if (Object.keys(errors).length) return { ok: false, errors };
   return {
@@ -162,6 +167,7 @@ export function parseLocationForm(formData: FormData): ParseResult {
       zip,
       ward,
       website,
+      social_links,
       notes,
     },
   };

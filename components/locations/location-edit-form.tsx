@@ -102,6 +102,7 @@ export function LocationEditForm({
         errors={errors}
         showStatus={editor}
         locationId={location.id}
+        onRichChange={() => setDirty(true)}
       />
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending}>

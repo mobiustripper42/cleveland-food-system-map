@@ -14,6 +14,7 @@ import {
   type LocationInput,
   parseLocationForm,
 } from '@/lib/locations';
+import { sanitizeRichTextOrNull } from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
 
 export type CreateLocationState =
@@ -65,6 +66,11 @@ async function fillCoordinates(
   return 'found';
 }
 
+/** Editor HTML → sanitized, or null when it has no visible text. */
+function cleanSocialLinks(html: string | null | undefined) {
+  return sanitizeRichTextOrNull(html, 'location');
+}
+
 export async function createLocation(
   _prev: CreateLocationState,
   formData: FormData,
@@ -85,7 +91,10 @@ export async function createLocation(
     };
   }
 
-  const values = { ...parsed.values };
+  const values = {
+    ...parsed.values,
+    social_links: cleanSocialLinks(parsed.values.social_links),
+  };
   const geocoded = await fillCoordinates(values);
 
   try {
@@ -197,7 +206,11 @@ export async function updateLocation(
   // Owners get no status field (it would parse as the 'draft' default), so
   // leave status alone for them. The locations_status_editor_only trigger
   // rejects a change regardless.
-  const { status, ...content } = parsed.values;
+  const { status, ...parsedContent } = parsed.values;
+  const content = {
+    ...parsedContent,
+    social_links: cleanSocialLinks(parsedContent.social_links),
+  };
   const values: Omit<LocationInput, 'status'> & Partial<LocationInput> =
     (await isEditor()) ? { ...content, status } : content;
   const geocoded = await fillCoordinates(values);

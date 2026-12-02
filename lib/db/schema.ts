@@ -171,6 +171,8 @@ export const locations = pgTable.withRLS(
     zip: text('zip'),
     ward: smallint('ward'),
     website: text('website'),
+    // Rich text (sanitized HTML, lib/rich-text.ts 'location' profile).
+    social_links: text('social_links'),
     notes: text('notes'),
     ...audit,
   },

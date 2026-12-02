@@ -44,7 +44,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── login/            # Sign-in / sign-up page (email code default, passkey, password, Google, Facebook)
 │   ├── account/          # Signed-in users: contact info (own `contacts` row), passkeys
 │   └── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
-├── components/           # shadcn components + login form, auth/logout buttons, nav-links
+├── components/           # shadcn components + login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input)
 │   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar — client-only, via MapClient
 │   └── locations/        # location-details (shared by map panel + detail page, no hooks), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit), location-form (create), location-edit-form (edit), location-people (contacts + owners list; owners see contacts only), profile-image-field (browser-scaled upload to R2), edit-link (streams per-request edit access)
 ├── hooks/                # use-is-desktop (SSR-safe)
@@ -52,7 +52,8 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── types.ts          # Shared TypeScript types (derived from Drizzle schema/queries)
 │   ├── geo.ts            # LatLng/UserPosition, haversine distanceMiles, formatMiles
 │   ├── db/               # Drizzle: schema.ts, auth-schema.ts (BetterAuth tables), index.ts (server-only client), queries.ts, users.ts, contacts.ts (contact ↔ user linking)
-│   ├── sections.ts       # SECTION_KEYS + sanitize-html allowlist for site_sections (server-only)
+│   ├── sections.ts       # SECTION_KEYS for site_sections (server-only)
+│   ├── rich-text.ts      # sanitize-html allowlists per use (`section`, `location`), extractLinks (server-only)
 │   ├── locations.ts      # CATEGORIES, category labels/colors, status labels + parseLocationForm (shared client/server validation)
 │   ├── format.ts         # schedule/time/phone formatters, directionsUrl
 │   ├── browse.ts         # /locations URL state: parseBrowseParams, browseQuery, matchesName
@@ -88,7 +89,7 @@ Source of truth: `lib/db/schema.ts` (Drizzle). Migrations in `drizzle/` — `npm
 
 | Table                                                   | Purpose                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip` |
+| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `social_links` = rich text (sanitized HTML) |
 | `market_schedules`                                      | Weekday + open/close time + optional season dates, per location                                                                     |
 | `contacts`                                              | Manager name/phone/email — PII. Optional `user_id` (unique) = that user's profile; see Auth → Contacts ↔ users                   |
 | `location_contacts`                                     | locations ↔ contacts (many-to-many)                                                                                                 |
@@ -196,6 +197,10 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 
 - `status = 'published'` is the public filter — never hard delete; archive with `status = 'archived'`
 - KML import script lives in `scripts/import-kml.ts` — upserts on name + lat + lng; one-line KML addresses split via `parseOneLineAddress`
+- Rich text (`site_sections.html`, `locations.social_links`) is sanitized
+  on save and again on render via `lib/rich-text.ts`; render it in a `.rich-text` element (`app/globals.css`).
+  The `location` profile tags each link with a platform icon class from its host (`link-icon-facebook|instagram|web`,
+  glyphs as CSS masks in `globals.css`) — add platforms in `LINK_ICONS` + `PLATFORM_NAMES`. On render, `shortenLinkText` shows a bare-URL link as just its page name `social_links` uses `RichTextEditor` (Lexical); `/admin/sections` is still a raw-HTML textarea (to move to it)
 - Address is stored split (`street`, `city`, `state`, `zip`); public queries join it into one `address` string with `formatAddress`
 - Geocoding: `lib/geocode.ts` (Census, US only, misses bare place names). Admin form looks it up on demand and on save when coordinates are blank — editor-gated so we're not an open geocoding proxy
 - Files live in Cloudflare R2 bucket `food-system-map`, rows in `location_files` with a `type` that says where
