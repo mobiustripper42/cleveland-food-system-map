@@ -19,7 +19,7 @@ export function SiteSection({
   return (
     <Tag aria-label={label} className={cn('w-full', className)}>
       <div
-        className="site-section mx-auto max-w-3xl px-4 py-4"
+        className="site-section rich-text mx-auto max-w-3xl px-4 py-4"
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </Tag>

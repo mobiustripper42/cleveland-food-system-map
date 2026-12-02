@@ -4,6 +4,7 @@ import { cacheLife, cacheTag } from 'next/cache';
 import { cache } from 'react';
 import { formatAddress } from '@/lib/address';
 import { publicFileUrl } from '@/lib/r2';
+import { sanitizeRichTextOrNull, shortenLinkText } from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
 import { asUser, db, type Tx } from './index';
 import {
@@ -40,6 +41,7 @@ const locationColumns = {
   state: locations.state,
   zip: locations.zip,
   website: locations.website,
+  social_links: locations.social_links,
   notes: locations.notes,
 };
 
@@ -94,8 +96,11 @@ async function selectLocations(q: Tx | typeof db, where: SQL) {
   ]);
 
   const profileBy = new Map(profiles.map((p) => [p.location_id, p]));
-  return rows.map(({ street, city, state, zip, ...loc }) => ({
+  return rows.map(({ street, city, state, zip, social_links, ...loc }) => ({
     ...loc,
+    social_links: shortenLinkText(
+      sanitizeRichTextOrNull(social_links, 'location'),
+    ),
     address: formatAddress({ street, city, state, zip }),
     ...profileUrls(profileBy.get(loc.id)),
     schedules: schedules.filter((s) => s.location_id === loc.id),
@@ -334,6 +339,7 @@ export async function getLocationForEdit(id: string) {
           zip: locations.zip,
           ward: locations.ward,
           website: locations.website,
+          social_links: locations.social_links,
           notes: locations.notes,
         })
         .from(locations)

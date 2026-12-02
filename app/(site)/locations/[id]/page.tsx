@@ -13,6 +13,7 @@ import {
   getPublishedLocations,
 } from '@/lib/db/queries';
 import { CATEGORY_LABELS } from '@/lib/locations';
+import { extractLinks } from '@/lib/rich-text';
 
 type Params = Promise<{ id: string }>;
 
@@ -57,6 +58,7 @@ export default async function LocationPage({ params }: { params: Params }) {
   const location = await getLocation((await params).id);
   if (!location) notFound();
 
+  const sameAs = extractLinks(location.social_links);
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Place',
@@ -64,6 +66,7 @@ export default async function LocationPage({ params }: { params: Params }) {
     description: location.notes ?? undefined,
     address: location.address ?? undefined,
     url: location.website ?? undefined,
+    sameAs: sameAs.length ? sameAs : undefined,
     image: location.image_url ?? undefined,
     geo:
       location.lat !== null && location.lng !== null

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { fieldClass, Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FieldError } from '@/components/ui/field-error';
+import { RichTextEditor } from '@/components/ui/rich-text-editor';
 import {
   CATEGORY_LABELS,
   LOCATION_LIMITS,
@@ -24,18 +25,21 @@ export type LocationDefaults = Partial<{
 /**
  * The location inputs (uncontrolled), shared by the create and edit forms.
  * Remount (change `key`) to reset them. `locationId` lets an owner use the
- * address lookup for their own location.
+ * address lookup for their own location. `onRichChange` reports edits in
+ * the rich-text field, which the form's own onChange doesn't see.
  */
 export function LocationFields({
   defaults = {},
   errors,
   showStatus,
   locationId,
+  onRichChange,
 }: {
   defaults?: LocationDefaults;
   errors: Partial<Record<LocationField, string>>;
   showStatus: boolean;
   locationId?: string;
+  onRichChange?: () => void;
 }) {
   const [lookup, setLookup] = useState<FindCoordinatesResult | null>(null);
   const [looking, startLookup] = useTransition();
@@ -257,6 +261,29 @@ export function LocationFields({
           placeholder="https://"
         />
         {error('website')}
+      </div>
+
+      <div className="flex flex-col gap-1">
+        {/* Not htmlFor: the editor is a contenteditable, labelled by id. */}
+        <Label id="loc-social_links-label">Social media</Label>
+        <p id="loc-social_links-help" className="text-sm text-muted-foreground">
+          Paste links to Facebook, Instagram, and so on — they become links on
+          their own. Links open in a new tab.
+        </p>
+        <RichTextEditor
+          id="loc-social_links"
+          name="social_links"
+          defaultValue={defaults.social_links}
+          labelledBy="loc-social_links-label"
+          describedBy={
+            errors.social_links
+              ? 'loc-social_links-help loc-social_links-error'
+              : 'loc-social_links-help'
+          }
+          invalid={!!errors.social_links}
+          onChange={onRichChange}
+        />
+        {error('social_links')}
       </div>
 
       <div className="flex flex-col gap-1">

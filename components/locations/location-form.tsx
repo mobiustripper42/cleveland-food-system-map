@@ -73,6 +73,7 @@ export function LocationForm() {
         defaults={NEW_DEFAULTS}
         errors={errors}
         showStatus
+        onRichChange={() => setStale(true)}
       />
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" disabled={pending}>

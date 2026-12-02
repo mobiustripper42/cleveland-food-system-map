@@ -38,6 +38,7 @@ export default function LocationDetails({
   bodyClassName?: string;
 }) {
   const directions = directionsUrl(location);
+  const SubHeading = Heading === 'h1' ? 'h2' : 'h3';
 
   return (
     <>
@@ -96,6 +97,24 @@ export default function LocationDetails({
               Website
             </a>
           </p>
+        )}
+
+        {location.social_links && (
+          <section aria-labelledby={`social-${location.id}`}>
+            <SubHeading id={`social-${location.id}`} className="sr-only">
+              Social media
+            </SubHeading>
+            <div
+              className={cn(
+                detailClasses.field,
+                'rich-text [overflow-wrap:anywhere]',
+                // Links usually sit on their own line: give them the touch target.
+                '[&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center md:[&_a]:min-h-8',
+              )}
+              // Sanitized in lib/db/queries.ts (lib/rich-text.ts 'location').
+              dangerouslySetInnerHTML={{ __html: location.social_links }}
+            />
+          </section>
         )}
 
         {location.schedules.length > 0 && (
