@@ -46,7 +46,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   └── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
 ├── components/           # shadcn components + login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input)
 │   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar — client-only, via MapClient
-│   └── locations/        # location-details (shared by map panel + detail page, no hooks), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit), location-form (create), location-edit-form (edit), location-people (contacts + owners list; owners see contacts only), profile-image-field (browser-scaled upload to R2), edit-link (streams per-request edit access)
+│   └── locations/        # location-details (shared by map panel + detail page, no hooks), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit), location-form (create), location-edit-form (edit), location-people (contacts + editors list, per-contact listing editor with live preview), contact-card (public contact block, shared), profile-image-field (browser-scaled upload to R2), edit-link (streams per-request edit access)
 ├── hooks/                # use-is-desktop (SSR-safe)
 ├── lib/
 │   ├── types.ts          # Shared TypeScript types (derived from Drizzle schema/queries)
@@ -92,7 +92,7 @@ Source of truth: `lib/db/schema.ts` (Drizzle). Migrations in `drizzle/` — `npm
 | `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `social_links` = rich text (sanitized HTML) |
 | `market_schedules`                                      | Weekday + open/close time + optional season dates, per location                                                                     |
 | `contacts`                                              | Manager name/phone/email — PII. Optional `user_id` (unique) = that user's profile; see Auth → Contacts ↔ users                   |
-| `location_contacts`                                     | locations ↔ contacts (many-to-many)                                                                                                 |
+| `location_contacts`                                     | locations ↔ contacts (many-to-many) + the listing: `is_primary` (one per location, shown on the map), `role` (garden roles; null elsewhere), `public_name`, `show_name/email/phone` (all off by default) |
 | `location_files`                                        | Files in R2 per location: `type` enum (`profile` only, one per location), `path`/`thumb_path` = R2 keys. Editors + owners insert/delete |
 | `location_owners`                                       | locations ↔ BetterAuth `user` — non-editors who may edit that location's content (not status). Managed on `/locations/<id>/edit` (People) |
 | `site_sections`                                         | Editor HTML per page slot (`key` PK: `top`, `footer`). Public read; sanitized on save and render. No delete — empty hides           |
@@ -113,7 +113,7 @@ RLS (portable — no Supabase roles or `auth.uid()`):
   `status` is editor-only — `locations_status_editor_only` trigger (RLS can't compare old/new), applies to `app_user` only
 - Contacts: editors all; the linked user reads/updates their own; owners read contacts on their locations and update one only
   if it's unclaimed and every location it's on is theirs (`public.owns_all_contact_locations`, security definer). Owners
-  attach/detach `location_contacts` on their locations and insert unclaimed contacts (`contacts_insert_owner` — no
+  attach/detach `location_contacts` on their locations, set their listing (primary/role/public fields), and insert unclaimed contacts (`contacts_insert_owner` — no
   RETURNING, it's invisible until linked; pre-fetch the id with `gen_ksuid()`). `contacts_link_guard` trigger: `app_user` can't set `user_id` or
   change a claimed contact's email
 - Nobody can delete `locations` — archive instead
@@ -207,6 +207,10 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   the UI uses them. Only `profile` (the hero image) so far — add types with the features that use them
 - R2 keys: `locations/<location_id>/<type>/<uuid>.<ext>` (server-generated, never reused, cached immutable).
   Public URL = `R2_PUBLIC_BASE_URL` + key, built server-side in `lib/db/queries.ts` (`image_url`, `thumb_url`)
+- Public contacts: a contact is private unless its `location_contacts.show_*` flags say otherwise. `selectLocations`
+  (`lib/db/queries.ts`) picks only the shared values in SQL — never select contact ids or unshared fields for the public.
+  Roles/labels live in `lib/locations.ts` (`roleOptions`, `contactLabel`, `contactRank`). People actions and
+  `/account` saves `updateTag(LOCATIONS_TAG)` since contacts now feed the public map
 - Read data via Drizzle on the server (`lib/db`), not supabase-js. `DATABASE_URL` bypasses RLS —
   public queries must filter `status = 'published'` and select no PII/audit columns themselves;
   contact queries must check editor membership (`getEditorContacts()`)

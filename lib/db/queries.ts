@@ -3,9 +3,11 @@ import { and, asc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { cache } from 'react';
 import { formatAddress } from '@/lib/address';
+import { type ContactRole, contactRank } from '@/lib/locations';
 import { publicFileUrl } from '@/lib/r2';
 import { sanitizeRichTextOrNull, shortenLinkText } from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
+import type { Category } from '@/lib/types';
 import { asUser, db, type Tx } from './index';
 import {
   contacts,
@@ -74,9 +76,37 @@ function profileUrls(
   };
 }
 
-/** Selects locations + schedules + profile image matching `where`, shaped for the UI. */
+/**
+ * A location's contacts as the public sees them: only the shared values,
+ * picked in SQL so nothing private leaves the database. No ids. Rows that
+ * share nothing are dropped.
+ */
+const publicContactColumns = {
+  location_id: locationContacts.location_id,
+  is_primary: locationContacts.is_primary,
+  role: locationContacts.role,
+  name: sql<
+    string | null
+  >`case when ${locationContacts.show_name} then coalesce(nullif(btrim(${locationContacts.public_name}), ''), ${contacts.name}) end`,
+  email: sql<
+    string | null
+  >`case when ${locationContacts.show_email} then ${contacts.email} end`,
+  phone: sql<
+    string | null
+  >`case when ${locationContacts.show_phone} then ${contacts.phone} end`,
+};
+
+export type PublicContact = {
+  is_primary: boolean;
+  role: ContactRole | null;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+};
+
+/** Selects locations + schedules + profile image + public contacts matching `where`, shaped for the UI. */
 async function selectLocations(q: Tx | typeof db, where: SQL) {
-  const [rows, schedules, profiles] = await Promise.all([
+  const [rows, schedules, profiles, contactRows] = await Promise.all([
     q
       .select(locationColumns)
       .from(locations)
@@ -93,9 +123,28 @@ async function selectLocations(q: Tx | typeof db, where: SQL) {
       .from(locationFiles)
       .innerJoin(locations, eq(locationFiles.location_id, locations.id))
       .where(and(where, eq(locationFiles.type, 'profile'))),
+    q
+      .select(publicContactColumns)
+      .from(locationContacts)
+      .innerJoin(contacts, eq(locationContacts.contact_id, contacts.id))
+      .innerJoin(locations, eq(locationContacts.location_id, locations.id))
+      .where(
+        and(
+          where,
+          sql`(${locationContacts.show_name} or ${locationContacts.show_email} or ${locationContacts.show_phone})`,
+        ),
+      ),
   ]);
 
   const profileBy = new Map(profiles.map((p) => [p.location_id, p]));
+  const contactsBy = new Map<string, PublicContact[]>();
+  for (const { location_id, ...c } of contactRows) {
+    // show_name on a nameless contact: nothing left to show.
+    if (!c.name && !c.email && !c.phone) continue;
+    let list = contactsBy.get(location_id);
+    if (!list) contactsBy.set(location_id, (list = []));
+    list.push(c);
+  }
   return rows.map(({ street, city, state, zip, social_links, ...loc }) => ({
     ...loc,
     social_links: shortenLinkText(
@@ -104,6 +153,11 @@ async function selectLocations(q: Tx | typeof db, where: SQL) {
     address: formatAddress({ street, city, state, zip }),
     ...profileUrls(profileBy.get(loc.id)),
     schedules: schedules.filter((s) => s.location_id === loc.id),
+    contacts: (contactsBy.get(loc.id) ?? []).sort(
+      (a, b) =>
+        contactRank(loc.category, a) - contactRank(loc.category, b) ||
+        (a.name ?? '').localeCompare(b.name ?? ''),
+    ),
   }));
 }
 
@@ -256,6 +310,16 @@ export async function canEditLocation(id: string): Promise<boolean> {
   return access === 'all' || access.includes(id);
 }
 
+/** How a location lists one contact (location_contacts columns). */
+export type ContactListing = {
+  is_primary: boolean;
+  role: ContactRole | null;
+  public_name: string | null;
+  show_name: boolean;
+  show_email: boolean;
+  show_phone: boolean;
+};
+
 /** One person on the edit page: a linked contact, an owner, or both. */
 export type LocationPersonRow = {
   key: string;
@@ -263,21 +327,27 @@ export type LocationPersonRow = {
   email: string | null;
   phone: string | null;
   /** Set when attached via location_contacts. */
-  contact: { id: string; claimed: boolean; editable: boolean } | null;
+  contact: {
+    id: string;
+    claimed: boolean;
+    editable: boolean;
+    listing: ContactListing;
+  } | null;
   /** Set when in location_owners (only ever listed for editors). */
   owner: { user_id: string } | null;
 };
 
 /** Merges contacts and owners into one list, joined on contacts.user_id. */
 function mergePeople(
-  contactRows: {
+  category: Category,
+  contactRows: ({
     id: string;
     name: string | null;
     phone: string | null;
     email: string | null;
     user_id: string | null;
     editable: boolean;
-  }[],
+  } & ContactListing)[],
   ownerRows: { user_id: string; name: string; email: string }[],
 ): LocationPersonRow[] {
   const byUser = new Map<string, LocationPersonRow>();
@@ -287,7 +357,19 @@ function mergePeople(
       name: c.name,
       email: c.email,
       phone: c.phone,
-      contact: { id: c.id, claimed: c.user_id != null, editable: c.editable },
+      contact: {
+        id: c.id,
+        claimed: c.user_id != null,
+        editable: c.editable,
+        listing: {
+          is_primary: c.is_primary,
+          role: c.role,
+          public_name: c.public_name,
+          show_name: c.show_name,
+          show_email: c.show_email,
+          show_phone: c.show_phone,
+        },
+      },
       owner: null,
     };
     if (c.user_id) byUser.set(c.user_id, person);
@@ -310,7 +392,12 @@ function mergePeople(
   }
   const label = (p: LocationPersonRow) =>
     (p.name ?? p.email ?? '').toLowerCase();
-  return people.sort((a, b) => label(a).localeCompare(label(b)));
+  // Contacts by rank (primary, then role), owner-only rows last.
+  const rank = (p: LocationPersonRow) =>
+    p.contact ? contactRank(category, p.contact.listing) : 100;
+  return people.sort(
+    (a, b) => rank(a) - rank(b) || label(a).localeCompare(label(b)),
+  );
 }
 
 /**
@@ -360,6 +447,12 @@ export async function getLocationForEdit(id: string) {
           phone: contacts.phone,
           email: contacts.email,
           user_id: contacts.user_id,
+          is_primary: locationContacts.is_primary,
+          role: locationContacts.role,
+          public_name: locationContacts.public_name,
+          show_name: locationContacts.show_name,
+          show_email: locationContacts.show_email,
+          show_phone: locationContacts.show_phone,
           // Mirrors contacts_update_owner; editors may edit any contact.
           editable: editor
             ? sql<boolean>`true`
@@ -389,7 +482,7 @@ export async function getLocationForEdit(id: string) {
     location: row,
     image,
     editor,
-    people: mergePeople(contactRows, ownerRows),
+    people: mergePeople(row.category, contactRows, ownerRows),
   };
 }
 

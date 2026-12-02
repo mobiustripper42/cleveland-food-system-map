@@ -1,9 +1,11 @@
 'use server';
 
 import { eq } from 'drizzle-orm';
+import { updateTag } from 'next/cache';
 import { asUser, db } from '@/lib/db';
 import { ensureUserContact } from '@/lib/db/contacts';
 import { pgCode } from '@/lib/db/errors';
+import { LOCATIONS_TAG } from '@/lib/db/queries';
 import { contacts } from '@/lib/db/schema';
 import { normalizePhone } from '@/lib/phone';
 import { getSession } from '@/lib/session';
@@ -72,5 +74,7 @@ export async function saveProfile(
     }
     throw err;
   }
+  // Name/phone may be shown publicly on locations that list this contact.
+  updateTag(LOCATIONS_TAG);
   return { status: 'saved', message: 'Saved.' };
 }

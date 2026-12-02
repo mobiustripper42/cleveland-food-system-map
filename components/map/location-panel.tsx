@@ -4,16 +4,14 @@ import { useEffect, useRef } from 'react';
 import useIsDesktop from '@/hooks/use-is-desktop';
 import { distanceMiles, formatMiles, type UserPosition } from '@/lib/geo';
 import EditLink from '@/components/locations/edit-link';
-import EditorSection from '@/components/locations/editor-section';
 import LocationDetails, {
   detailClasses,
 } from '@/components/locations/location-details';
 import { SEARCH_INPUT_ID } from '@/components/map/search-bar';
-import type { EditAccess, EditorContacts, Location } from '@/lib/types';
+import type { EditAccess, Location } from '@/lib/types';
 
 interface Props {
   location: Location | null;
-  contacts: EditorContacts;
   editAccess: EditAccess;
   userPosition: UserPosition | null;
   onClose: () => void;
@@ -30,7 +28,6 @@ const FOCUSABLE =
  */
 export default function LocationPanel({
   location,
-  contacts,
   editAccess,
   userPosition,
   onClose,
@@ -86,6 +83,9 @@ export default function LocationPanel({
 
   if (!location) return null;
 
+  // Others are on the full page.
+  const moreContacts = location.contacts.filter((c) => !c.is_primary).length;
+
   const distance =
     userPosition && location.lat !== null && location.lng !== null
       ? distanceMiles(userPosition, { lat: location.lat, lng: location.lng })
@@ -123,6 +123,8 @@ export default function LocationPanel({
 
         <LocationDetails
           location={location}
+          contacts="primary"
+          hideNotes
           meta={
             distance !== null && (
               <p className={detailClasses.field}>
@@ -136,7 +138,9 @@ export default function LocationPanel({
               href={`/locations/${location.id}`}
               className={detailClasses.link}
             >
-              Full page
+              {moreContacts > 0
+                ? `Full page · ${moreContacts} more ${moreContacts === 1 ? 'contact' : 'contacts'}`
+                : 'Full page'}
             </Link>
             {/* Outside EditorSection: owners can edit but aren't editors. */}
             <EditLink
@@ -145,7 +149,6 @@ export default function LocationPanel({
               className={detailClasses.link}
             />
           </div>
-          <EditorSection contacts={contacts} locationId={location.id} />
         </LocationDetails>
       </div>
     </>

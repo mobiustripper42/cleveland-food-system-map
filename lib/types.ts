@@ -13,6 +13,8 @@ export type Location = Awaited<
   ReturnType<typeof getPublishedLocations>
 >[number];
 export type MarketSchedule = Location['schedules'][number];
+/** A contact as the public sees it: only the values the location shares. */
+export type PublicContact = Location['contacts'][number];
 export type NewLocation = Omit<Location, 'id'>;
 
 /** Resolves to null for anyone who isn't an editor. */

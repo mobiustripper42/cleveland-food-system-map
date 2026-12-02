@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { CategoryIcon } from '@/components/locations/category-icon';
+import { ContactCard } from '@/components/locations/contact-card';
 import { directionsUrl, formatSchedule } from '@/lib/format';
 import {
   CATEGORY_COLORS,
   CATEGORY_LABELS,
   CATEGORY_ON_COLORS,
+  contactLabel,
 } from '@/lib/locations';
 import type { Location } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -22,7 +24,11 @@ export const detailClasses = {
 /**
  * Public details for one location. No hooks — renders inside the map's
  * client panel and on the server-rendered /locations/[id] page.
- * `meta` goes under the name; `children` after the notes.
+ * `meta` goes under the name; `children` after the notes and contacts.
+ * `contacts`: 'primary' = the primary contact's shared email/phone, no name
+ * (map panel); 'all' = every public contact (detail page). Both list only
+ * what the location shares. `hideNotes`: the map panel leaves notes to the
+ * full page.
  */
 export default function LocationDetails({
   location,
@@ -30,15 +36,28 @@ export default function LocationDetails({
   meta,
   children,
   bodyClassName,
+  contacts,
+  hideNotes,
 }: {
   location: Location;
   heading?: 'h1' | 'h2';
+  contacts?: 'primary' | 'all';
+  hideNotes?: boolean;
   meta?: ReactNode;
   children?: ReactNode;
   bodyClassName?: string;
 }) {
   const directions = directionsUrl(location);
   const SubHeading = Heading === 'h1' ? 'h2' : 'h3';
+  const shown =
+    contacts === 'all'
+      ? location.contacts
+      : contacts === 'primary'
+        ? // The map shows no names: just how to reach the primary contact.
+          location.contacts
+            .filter((c) => c.is_primary && (c.email || c.phone))
+            .map((c) => ({ ...c, name: null }))
+        : [];
 
   return (
     <>
@@ -127,7 +146,7 @@ export default function LocationDetails({
           </ul>
         )}
 
-        {location.notes && (
+        {location.notes && !hideNotes && (
           <p
             className={cn(
               detailClasses.field,
@@ -136,6 +155,30 @@ export default function LocationDetails({
           >
             {location.notes}
           </p>
+        )}
+
+        {shown.length > 0 && (
+          <section aria-labelledby={`contacts-${location.id}`} className="mt-4">
+            <SubHeading
+              id={`contacts-${location.id}`}
+              className={
+                contacts === 'all'
+                  ? 'mb-1.5 text-base font-semibold text-foreground'
+                  : 'sr-only'
+              }
+            >
+              {contacts === 'all' && shown.length > 1 ? 'Contacts' : 'Contact'}
+            </SubHeading>
+            <ul className="list-none p-0">
+              {shown.map((c, i) => (
+                <ContactCard
+                  key={i}
+                  contact={c}
+                  label={contactLabel(location.category, c)}
+                />
+              ))}
+            </ul>
+          </section>
         )}
 
         {children}

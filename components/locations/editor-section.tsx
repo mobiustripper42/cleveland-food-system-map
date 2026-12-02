@@ -1,41 +1,8 @@
 'use client';
 
 import { Suspense, use } from 'react';
-import { detailClasses } from '@/components/locations/location-details';
-import { formatPhone } from '@/lib/format';
-import type { Contact, EditorContacts } from '@/lib/types';
-
-function ContactItem({ contact }: { contact: Contact }) {
-  return (
-    <li className="mb-2.5">
-      {contact.name && (
-        <div className="text-base font-semibold text-foreground md:text-sm">
-          {contact.name}
-        </div>
-      )}
-      {contact.phone && (
-        <div className={detailClasses.field}>
-          <a
-            href={`tel:${contact.phone.split(' x')[0]}`}
-            className={detailClasses.link}
-          >
-            {formatPhone(contact.phone)}
-          </a>
-        </div>
-      )}
-      {contact.email && (
-        <div className={detailClasses.field}>
-          <a
-            href={`mailto:${contact.email}`}
-            className={`${detailClasses.link} [overflow-wrap:anywhere]`}
-          >
-            {contact.email}
-          </a>
-        </div>
-      )}
-    </li>
-  );
-}
+import { ContactCard } from '@/components/locations/contact-card';
+import type { EditorContacts } from '@/lib/types';
 
 // Everything below the rule is editor-only, labelled as such so editors know
 // the public doesn't see it. Suspends on the streamed contacts, which are
@@ -67,11 +34,11 @@ function Inner({
       {list?.length ? (
         <div className="mt-3.5">
           <h4 className="mb-1.5 text-base font-semibold text-foreground md:text-sm">
-            Contacts
+            All contacts
           </h4>
           <ul className="list-none p-0">
             {list.map((c) => (
-              <ContactItem key={c.id} contact={c} />
+              <ContactCard key={c.id} contact={c} />
             ))}
           </ul>
         </div>

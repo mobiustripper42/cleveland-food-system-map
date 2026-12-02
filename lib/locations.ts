@@ -4,7 +4,7 @@
  * instead of constraint violations. Type-only schema imports keep Drizzle out
  * of the client bundle.
  */
-import type { locations, locationStatus } from '@/lib/db/schema';
+import type { contactRole, locations, locationStatus } from '@/lib/db/schema';
 import type { Category } from '@/lib/types';
 import { STATE_PATTERN, ZIP_PATTERN } from './address';
 
@@ -36,6 +36,49 @@ export const CATEGORY_ON_COLORS: Record<Category, string> = {
 };
 
 export const CATEGORIES = Object.keys(CATEGORY_LABELS) as Category[];
+
+export type ContactRole = (typeof contactRole.enumValues)[number];
+
+/** In rank order. Gardens only for now; other categories just use primary. */
+export const CONTACT_ROLE_LABELS: Record<ContactRole, string> = {
+  leader: 'Garden Leader',
+  co_leader: 'Co-Leader',
+  volunteer: 'Volunteer',
+  member: 'Member',
+};
+const CONTACT_ROLES = Object.keys(CONTACT_ROLE_LABELS) as ContactRole[];
+
+/** Roles a location of this category offers ([] = no role picker). */
+export const roleOptions = (category: Category): ContactRole[] =>
+  category === 'garden' ? CONTACT_ROLES : [];
+
+export const isContactRole = (v: string): v is ContactRole =>
+  isKey(CONTACT_ROLE_LABELS, v);
+
+/** The role if this category uses it (a leftover from a category change isn't shown). */
+export const effectiveRole = (
+  category: Category,
+  role: ContactRole | null,
+): ContactRole | null =>
+  role && roleOptions(category).includes(role) ? role : null;
+
+type Listing = { is_primary: boolean; role: ContactRole | null };
+
+/** Heading for a contact on a location: its role, else primary/other. */
+export function contactLabel(category: Category, c: Listing): string {
+  const role = effectiveRole(category, c.role);
+  if (role) return CONTACT_ROLE_LABELS[role];
+  return c.is_primary ? 'Primary contact' : 'Contact';
+}
+
+/** Sort key: primary first, then role order, then no role. */
+export function contactRank(category: Category, c: Listing): number {
+  const role = effectiveRole(category, c.role);
+  return (c.is_primary ? 0 : 10) + (role ? CONTACT_ROLES.indexOf(role) : 5);
+}
+
+/** Max length of a contact's public "show as" name. */
+export const PUBLIC_NAME_MAX = 200;
 
 export const STATUS_LABELS: Record<LocationStatus, string> = {
   draft: 'Draft — hidden from the map',

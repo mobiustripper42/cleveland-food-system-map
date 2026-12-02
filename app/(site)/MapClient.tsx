@@ -10,12 +10,7 @@ import useIsDesktop from '@/hooks/use-is-desktop';
 import { matchesQuery } from '@/lib/browse';
 import { CATEGORIES } from '@/lib/locations';
 import { distanceMiles, formatMiles, type UserPosition } from '@/lib/geo';
-import type {
-  Category,
-  EditAccess,
-  EditorContacts,
-  Location,
-} from '@/lib/types';
+import type { Category, EditAccess, Location } from '@/lib/types';
 
 // Leaflet touches `window` at import time — client-only.
 const MapView = dynamic(() => import('@/components/map/map-view'), {
@@ -45,11 +40,9 @@ function urlWith(id: string | null) {
 
 export default function MapClient({
   locations,
-  contacts,
   editAccess,
 }: {
   locations: Location[];
-  contacts: EditorContacts;
   editAccess: EditAccess;
 }) {
   const [activeCategories, setActiveCategories] =
@@ -180,7 +173,6 @@ export default function MapClient({
         />
         <LocationPanel
           location={selectedLocation}
-          contacts={contacts}
           editAccess={editAccess}
           userPosition={userPosition}
           onClose={close}

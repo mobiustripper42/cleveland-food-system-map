@@ -1,8 +1,4 @@
-import {
-  getEditAccess,
-  getEditorContacts,
-  getPublishedLocations,
-} from '@/lib/db/queries';
+import { getEditAccess, getPublishedLocations } from '@/lib/db/queries';
 import MapClient from './MapClient';
 
 export default async function HomePage() {
@@ -14,10 +10,8 @@ export default async function HomePage() {
       <h1 className="sr-only">Cleveland Food System Map</h1>
       <MapClient
         locations={await getPublishedLocations()}
-        // Not awaited: the cached map renders immediately and contacts stream in
-        // for editors only (read with use() inside LocationPanel).
-        contacts={getEditorContacts()}
-        // Same: streams in, shows Edit in the panel for editors and owners.
+        // Not awaited: the cached map renders immediately; Edit streams in
+        // for editors and owners (read with use() inside the panel).
         editAccess={getEditAccess()}
       />
     </div>
