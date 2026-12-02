@@ -52,6 +52,7 @@ async function Gate({ params }: { params: Params }) {
       <hr className="border-foreground/10" />
       <LocationPeople
         locationId={location.id}
+        category={location.category}
         people={people}
         editor={editor}
       />

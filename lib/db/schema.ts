@@ -10,6 +10,7 @@
 import { type SQL, sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  boolean,
   check,
   date,
   index,
@@ -446,6 +447,18 @@ export const siteSections = pgTable.withRLS(
   ],
 );
 
+// A contact's role on one location. Garden vocabulary only for now — other
+// categories use just the primary flag (lib/locations.ts decides who gets which).
+export const contactRole = pgEnum('contact_role', [
+  'leader',
+  'co_leader',
+  'volunteer',
+  'member',
+]);
+
+// A contact on one location, plus how that location lists them. Everything
+// is private unless a show_* flag is on: public queries (selectLocations)
+// select only the shared values, in SQL.
 export const locationContacts = pgTable.withRLS(
   'location_contacts',
   {
@@ -455,15 +468,26 @@ export const locationContacts = pgTable.withRLS(
     contact_id: text('contact_id')
       .notNull()
       .references(() => contacts.id, { onDelete: 'cascade' }),
+    // The one shown in the map panel. At most one per location.
+    is_primary: boolean('is_primary').notNull().default(false),
+    role: contactRole('role'),
+    // Shown instead of contacts.name when set (e.g. "Garden team").
+    public_name: text('public_name'),
+    show_name: boolean('show_name').notNull().default(false),
+    show_email: boolean('show_email').notNull().default(false),
+    show_phone: boolean('show_phone').notNull().default(false),
     created_at: createdAt(),
   },
   (t) => [
     primaryKey({ columns: [t.location_id, t.contact_id] }),
     index('location_contacts_contact_id_idx').on(t.contact_id),
+    uniqueIndex('location_contacts_one_primary_idx')
+      .on(t.location_id)
+      .where(sql`${t.is_primary}`),
     ...editorWritePolicies('location_contacts'),
     editorDeletePolicy('location_contacts'),
-    // Owners attach and detach contacts on their own locations (editing the
-    // contact itself is contacts_update_owner).
+    // Owners attach, detach, and set the listing on their own locations
+    // (editing the contact itself is contacts_update_owner).
     pgPolicy('location_contacts_select_owner', {
       for: 'select',
       to: appUser,
@@ -478,6 +502,13 @@ export const locationContacts = pgTable.withRLS(
       for: 'delete',
       to: appUser,
       using: ownsLocation(t.location_id),
+    }),
+    // Role, primary flag, and what's shown publicly.
+    pgPolicy('location_contacts_update_owner', {
+      for: 'update',
+      to: appUser,
+      using: ownsLocation(t.location_id),
+      withCheck: ownsLocation(t.location_id),
     }),
   ],
 );

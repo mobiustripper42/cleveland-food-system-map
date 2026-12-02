@@ -93,6 +93,7 @@ export default async function LocationPage({ params }: { params: Params }) {
       <LocationDetails
         location={location}
         heading="h1"
+        contacts="all"
         bodyClassName="px-4 pb-8 pt-3"
       >
         {location.lat !== null && location.lng !== null && (

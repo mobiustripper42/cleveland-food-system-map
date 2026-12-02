@@ -5,18 +5,25 @@
  * (location_owners), shown as one list. Editors manage both; a location's
  * owners manage its contacts (RLS decides what they can touch).
  */
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { refresh } from 'next/cache';
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { refresh, updateTag } from 'next/cache';
 import { asUser, db, type Tx } from '@/lib/db';
 import { ensureUserContact, reconcileUserContact } from '@/lib/db/contacts';
 import { pgCode } from '@/lib/db/errors';
-import { canEditLocation, isEditor } from '@/lib/db/queries';
+import { canEditLocation, isEditor, LOCATIONS_TAG } from '@/lib/db/queries';
 import {
   contacts,
   locationContacts,
   locationOwners,
+  locations,
   user,
 } from '@/lib/db/schema';
+import {
+  type ContactRole,
+  isContactRole,
+  PUBLIC_NAME_MAX,
+  roleOptions,
+} from '@/lib/locations';
 import { findOrCreateUserByEmail, normalizeEmail } from '@/lib/db/users';
 import { normalizePhone } from '@/lib/phone';
 import { getSession } from '@/lib/session';
@@ -27,7 +34,7 @@ export type PeopleActionState =
   /** `field` names the input at fault, so the form can mark it. */
   | { status: 'error'; message: string; field?: PersonField };
 
-export type PersonField = 'email' | 'name' | 'phone';
+export type PersonField = 'email' | 'name' | 'phone' | 'public_name' | 'role';
 
 const NAME_MAX = 200;
 const NOT_ALLOWED: PeopleActionState = {
@@ -49,6 +56,15 @@ async function access(locationId: string): Promise<Who | PeopleActionState> {
 
 const isError = (x: Who | PeopleActionState): x is PeopleActionState =>
   'status' in x;
+
+/**
+ * After any change to a location's contacts: the public map lists shared
+ * contacts, and the edit page re-renders.
+ */
+function changed() {
+  updateTag(LOCATIONS_TAG);
+  refresh();
+}
 
 /** Maps RLS denials; rethrows the rest. */
 function writeError(err: unknown): PeopleActionState {
@@ -78,10 +94,15 @@ async function fillBlanks(
     .where(eq(contacts.id, contactId));
 }
 
+/** Attaches a contact; it becomes primary if the location has none yet. */
 async function link(tx: Tx, locationId: string, contactId: string) {
   return tx
     .insert(locationContacts)
-    .values({ location_id: locationId, contact_id: contactId })
+    .values({
+      location_id: locationId,
+      contact_id: contactId,
+      is_primary: sql`not exists (select 1 from public.location_contacts p where p.location_id = ${locationId} and p.is_primary)`,
+    })
     .onConflictDoNothing()
     .returning({ contact_id: locationContacts.contact_id });
 }
@@ -171,7 +192,7 @@ async function claimByEmail(email: string) {
   if (account) await reconcileUserContact(db, account);
 }
 
-/** Add form: email/name/phone + "Contact" and (editors) "Can edit" boxes. */
+/** Add form: email/name/phone + "Contact" and (editors) "Editor" boxes. */
 export async function addPerson(
   locationId: string,
   _prev: PeopleActionState,
@@ -206,13 +227,13 @@ export async function addPerson(
   const asOwner = formData.get('owner') === 'on';
 
   if (!asContact && !asOwner) {
-    return { status: 'error', message: 'Choose Contact, Can edit, or both.' };
+    return { status: 'error', message: 'Choose Contact, Editor, or both.' };
   }
   if (asOwner && !who.editor) return NOT_ALLOWED;
   if (asOwner && !email) {
     return {
       status: 'error',
-      message: 'Can edit needs an email.',
+      message: 'Editor needs an email.',
       field: 'email',
     };
   }
@@ -231,8 +252,8 @@ export async function addPerson(
       );
       notes.push(
         added
-          ? `${label} can edit this location.`
-          : `${label} could already edit.`,
+          ? `${label} is now an editor of this location.`
+          : `${label} was already an editor.`,
       );
       if (created) notes.push('They can sign in with an emailed code.');
 
@@ -245,7 +266,7 @@ export async function addPerson(
           return rows.length > 0;
         });
         notes.push(linked ? 'Added as a contact.' : 'Already a contact.');
-        refresh();
+        changed();
         return { status: 'done', message: notes.join(' ') };
       }
     }
@@ -267,7 +288,7 @@ export async function addPerson(
     return writeError(err);
   }
 
-  refresh();
+  changed();
   return { status: 'done', message: notes.join(' ') };
 }
 
@@ -318,11 +339,11 @@ export async function setContact(
   } catch (err) {
     return writeError(err);
   }
-  refresh();
+  changed();
   return { status: 'done', message: on ? 'Added.' : 'Removed.' };
 }
 
-/** "Can edit" checkbox on a row. Editors only. */
+/** "Editor" checkbox on a row (location_owners). Editors only. */
 export async function setOwner(
   locationId: string,
   _prev: PeopleActionState,
@@ -367,22 +388,22 @@ export async function setOwner(
   return { status: 'done', message: 'Removed.' };
 }
 
-/**
- * Name/phone (and, if unclaimed, email) of a contact on this location.
- * Editors: any. Owners: unclaimed contacts on only their locations
- * (contacts_update_owner). A claimed email mirrors the account's sign-in
- * email, so it's only changed from the account (contacts_link_guard).
- */
-export async function updateContact(
-  locationId: string,
-  _prev: PeopleActionState,
-  formData: FormData,
-): Promise<PeopleActionState> {
-  const who = await access(locationId);
-  if (isError(who)) return who;
-  const contactId = field(formData, 'contact_id');
-  if (!contactId) return { status: 'error', message: 'Invalid contact.' };
+/** Thrown inside a transaction to roll it back and report `state`. */
+class Abort extends Error {
+  constructor(readonly state: PeopleActionState) {
+    super(state.status === 'error' ? state.message : 'aborted');
+  }
+}
 
+type Details = {
+  name: string | null;
+  phone: string | null;
+  /** Undefined when not sent (claimed contacts: the email follows the account). */
+  email?: string | null;
+};
+
+/** Name/phone/email inputs, or an error naming the field. */
+function parseDetails(formData: FormData): Details | PeopleActionState {
   const name = field(formData, 'name').trim() || null;
   if (name && name.length > NAME_MAX) {
     return {
@@ -400,55 +421,178 @@ export async function updateContact(
       field: 'phone',
     };
   }
-  // Sent only for unclaimed contacts; blank clears it.
-  const setsEmail = formData.has('email');
+  if (!formData.has('email')) return { name, phone };
   const rawEmail = field(formData, 'email').trim();
   const email = rawEmail ? normalizeEmail(rawEmail) : null;
   if (rawEmail && !email) {
     return { status: 'error', message: 'Enter a valid email.', field: 'email' };
   }
+  return { name, phone, email };
+}
 
+type Listing = {
+  is_primary: boolean;
+  role: ContactRole | null;
+  public_name: string | null;
+  show_name: boolean;
+  show_email: boolean;
+  show_phone: boolean;
+};
+
+/** Primary/role/public-fields inputs, or an error naming the field. */
+function parseListing(formData: FormData): Listing | PeopleActionState {
+  const rawRole = field(formData, 'role');
+  if (rawRole && !isContactRole(rawRole)) {
+    return { status: 'error', message: 'Pick a role.', field: 'role' };
+  }
+  const public_name = field(formData, 'public_name').trim() || null;
+  if (public_name && public_name.length > PUBLIC_NAME_MAX) {
+    return {
+      status: 'error',
+      message: `Limited to ${PUBLIC_NAME_MAX} characters.`,
+      field: 'public_name',
+    };
+  }
+  const on = (n: string) => formData.get(n) === 'on';
+  return {
+    is_primary: on('is_primary'),
+    role: (rawRole || null) as ContactRole | null,
+    public_name,
+    show_name: on('show_name'),
+    show_email: on('show_email'),
+    show_phone: on('show_phone'),
+  };
+}
+
+/**
+ * The row editor: how this location lists a contact (primary, role, what's
+ * public) and — when the form sends `details=1` — the contact's own details.
+ *
+ * Listing: anyone who can edit the location (RLS: editors, owners). Making
+ * someone primary takes the flag from the current primary in the same
+ * transaction (one per location, enforced by a unique index).
+ *
+ * Details: editors any contact; owners unclaimed contacts on only their
+ * locations (contacts_update_owner). A claimed email mirrors the account's
+ * sign-in email, so the form never sends one (contacts_link_guard).
+ */
+export async function saveContact(
+  locationId: string,
+  _prev: PeopleActionState,
+  formData: FormData,
+): Promise<PeopleActionState> {
+  const who = await access(locationId);
+  if (isError(who)) return who;
+  const contactId = field(formData, 'contact_id');
+  if (!contactId) return { status: 'error', message: 'Invalid contact.' };
+
+  const listing = parseListing(formData);
+  if ('status' in listing) return listing;
+  const details =
+    formData.get('details') === '1' ? parseDetails(formData) : null;
+  if (details && 'status' in details) return details;
+  const setsEmail = details?.email !== undefined;
+
+  let replaced: string | null;
   try {
-    const updated = await asUser(who.userId, (tx) =>
-      tx
-        .update(contacts)
-        .set(setsEmail ? { name, phone, email } : { name, phone })
+    replaced = await asUser(who.userId, async (tx) => {
+      const [loc] = await tx
+        .select({ category: locations.category })
+        .from(locations)
+        .where(eq(locations.id, locationId));
+      if (!loc) throw new Abort(NOT_ALLOWED);
+      if (listing.role && !roleOptions(loc.category).includes(listing.role)) {
+        throw new Abort({
+          status: 'error',
+          message: 'Pick a role.',
+          field: 'role',
+        });
+      }
+
+      if (details) {
+        const { name, phone, email } = details;
+        const updated = await tx
+          .update(contacts)
+          .set(setsEmail ? { name, phone, email } : { name, phone })
+          .where(
+            and(
+              eq(contacts.id, contactId),
+              setsEmail ? isNull(contacts.user_id) : undefined,
+              inArray(
+                contacts.id,
+                tx
+                  .select({ id: locationContacts.contact_id })
+                  .from(locationContacts)
+                  .where(eq(locationContacts.location_id, locationId)),
+              ),
+            ),
+          )
+          .returning({ id: contacts.id });
+        if (!updated.length) {
+          throw new Abort({
+            status: 'error',
+            message:
+              'Not allowed — this contact is on other locations or linked to an account.',
+          });
+        }
+      }
+
+      let previous: string | null = null;
+      if (listing.is_primary) {
+        const [taken] = await tx
+          .update(locationContacts)
+          .set({ is_primary: false })
+          .where(
+            and(
+              eq(locationContacts.location_id, locationId),
+              eq(locationContacts.is_primary, true),
+              ne(locationContacts.contact_id, contactId),
+            ),
+          )
+          .returning({ contact_id: locationContacts.contact_id });
+        if (taken) {
+          const [c] = await tx
+            .select({ name: contacts.name, email: contacts.email })
+            .from(contacts)
+            .where(eq(contacts.id, taken.contact_id));
+          previous = c?.name ?? c?.email ?? 'The previous contact';
+        }
+      }
+
+      const saved = await tx
+        .update(locationContacts)
+        .set(listing)
         .where(
           and(
-            eq(contacts.id, contactId),
-            setsEmail ? isNull(contacts.user_id) : undefined,
-            inArray(
-              contacts.id,
-              tx
-                .select({ id: locationContacts.contact_id })
-                .from(locationContacts)
-                .where(eq(locationContacts.location_id, locationId)),
-            ),
+            eq(locationContacts.location_id, locationId),
+            eq(locationContacts.contact_id, contactId),
           ),
         )
-        .returning({ id: contacts.id }),
-    );
-    if (!updated.length) {
-      return {
-        status: 'error',
-        message:
-          'Not allowed — this contact is on other locations or linked to an account.',
-      };
-    }
+        .returning({ contact_id: locationContacts.contact_id });
+      if (!saved.length) throw new Abort(NOT_ALLOWED);
+      return previous;
+    });
   } catch (err) {
+    if (err instanceof Abort) return err.state;
     const { code, constraint } = pgCode(err);
     if (code === '23505' && constraint === 'contacts_email_key') {
       return {
         status: 'error',
         message:
           'Another contact already has that email — add it with the form below instead.',
+        field: 'email',
       };
     }
     return writeError(err);
   }
-  if (setsEmail && email) await claimByEmail(email);
-  refresh();
-  return { status: 'done', message: 'Saved.' };
+  if (setsEmail && details?.email) await claimByEmail(details.email);
+  changed();
+  return {
+    status: 'done',
+    message: replaced
+      ? `Saved. ${replaced} is no longer the primary contact.`
+      : 'Saved.',
+  };
 }
 
 /** Clears both roles for a row (the contact itself is kept). */
@@ -501,6 +645,6 @@ export async function removePerson(
   } catch (err) {
     return writeError(err);
   }
-  refresh();
+  changed();
   return { status: 'done', message: 'Removed.' };
 }
