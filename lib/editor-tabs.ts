@@ -1,5 +1,12 @@
+import { CONTENT_SECTIONS } from './content-sections';
+
 /** Tabs of /locations/[id]/edit, in order. `?tab=<name>`; details is the default. */
-export const EDITOR_TABS = ['details', 'files', 'people'] as const;
+export const EDITOR_TABS = [
+  'details',
+  ...CONTENT_SECTIONS,
+  'files',
+  'people',
+] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
 
 export function parseEditorTab(v: unknown): EditorTab {

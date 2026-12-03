@@ -174,7 +174,10 @@ export const locations = pgTable.withRLS(
     website: text('website'),
     // Rich text (sanitized HTML, lib/rich-text.ts 'location' profile).
     social_links: text('social_links'),
-    notes: text('notes'),
+    // Rich text: the location's About section (lib/content-sections.ts).
+    // Sanitized HTML; library files referenced by data-file-id, resolved on
+    // render (lib/rich-text.ts sanitizeContent). Was `notes` (plain text).
+    about: text('about'),
     // Hero image: one of this location's library files (kind = image). The
     // FK (id, profile_file_id) → location_files(location_id, id) ON DELETE
     // SET NULL (profile_file_id) lives in the location_file_library custom

@@ -1,20 +1,32 @@
 'use client';
 
-import { FileText, Images, Users } from 'lucide-react';
+import { BookOpen, FileText, Images, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  CONTENT_SECTION_LABELS,
+  CONTENT_SECTIONS,
+  type ContentSection,
+} from '@/lib/content-sections';
 import { EDITOR_TABS, type EditorTab } from '@/lib/editor-tabs';
 import type { EditableLocation } from '@/lib/types';
+import { LocationContentForm } from './location-content-form';
 import { LocationEditForm } from './location-edit-form';
 import { LocationFiles } from './location-files';
 import { LocationPeople } from './location-people';
 import { ProfilePhotoField } from './profile-photo-field';
 
-const ICONS = { details: FileText, files: Images, people: Users };
+const ICONS: Record<EditorTab, typeof FileText> = {
+  details: FileText,
+  about: BookOpen,
+  files: Images,
+  people: Users,
+};
 
 /**
- * The location editor, one tab per concern. Panels stay mounted while hidden,
- * so unsaved Details input survives a trip to another tab. `?tab=` deep-links.
+ * The location editor, one tab per concern (each content section is its own
+ * tab). Panels stay mounted while hidden, so unsaved input survives a trip to
+ * another tab. `?tab=` deep-links.
  */
 export function LocationEditorTabs({
   data,
@@ -23,9 +35,27 @@ export function LocationEditorTabs({
   data: EditableLocation;
   initialTab: EditorTab;
 }) {
-  const { location, files, profileFileId, fileLimits, editor, people } = data;
+  const {
+    location,
+    content,
+    files,
+    fileUses,
+    profileFileId,
+    fileLimits,
+    editor,
+    people,
+  } = data;
   const [tab, setTab] = useState<EditorTab>(initialTab);
-  const [detailsDirty, setDetailsDirty] = useState(false);
+  const [dirty, setDirty] = useState<Partial<Record<EditorTab, boolean>>>({});
+  // Stable per tab, so the forms' effects don't re-run every render.
+  const [markDirty] = useState(() => {
+    const make = (t: EditorTab) => (d: boolean) =>
+      setDirty((cur) => (cur[t] === d ? cur : { ...cur, [t]: d }));
+    return Object.fromEntries(EDITOR_TABS.map((t) => [t, make(t)])) as Record<
+      EditorTab,
+      (d: boolean) => void
+    >;
+  });
 
   function select(value: string) {
     const next = value as EditorTab;
@@ -38,6 +68,7 @@ export function LocationEditorTabs({
 
   const labels: Record<EditorTab, string> = {
     details: 'Details',
+    ...CONTENT_SECTION_LABELS,
     files: 'Files',
     people: editor ? 'People' : 'Contacts',
   };
@@ -51,7 +82,7 @@ export function LocationEditorTabs({
       {/* Sticky so switching is one tap away from anywhere in a long form. */}
       <TabsList
         aria-label="Edit sections"
-        className="sticky top-0 z-10 grid grid-cols-3 bg-background md:flex"
+        className="sticky top-0 z-10 grid grid-cols-4 bg-background md:flex"
       >
         {EDITOR_TABS.map((t) => {
           const Icon = ICONS[t];
@@ -71,7 +102,7 @@ export function LocationEditorTabs({
                   {counts[t]}
                 </span>
               )}
-              {t === 'details' && detailsDirty && (
+              {dirty[t] && (
                 <>
                   <span
                     aria-hidden
@@ -97,10 +128,28 @@ export function LocationEditorTabs({
           <LocationEditForm
             location={location}
             editor={editor}
-            onDirtyChange={setDetailsDirty}
+            onDirtyChange={markDirty.details}
           />
         </div>
       </TabsContent>
+
+      {CONTENT_SECTIONS.map((section: ContentSection) => (
+        <TabsContent
+          key={section}
+          value={section}
+          forceMount
+          className="max-w-3xl"
+        >
+          <LocationContentForm
+            locationId={location.id}
+            section={section}
+            html={content[section]}
+            files={files}
+            limits={fileLimits}
+            onDirtyChange={markDirty[section]}
+          />
+        </TabsContent>
+      ))}
 
       <TabsContent value="files" forceMount>
         <LocationFiles
@@ -108,6 +157,7 @@ export function LocationEditorTabs({
           files={files}
           profileFileId={profileFileId}
           limits={fileLimits}
+          fileUses={fileUses}
         />
       </TabsContent>
 

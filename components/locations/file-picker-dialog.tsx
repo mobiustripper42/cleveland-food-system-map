@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, Upload } from 'lucide-react';
+import { Check, FileText, Upload } from 'lucide-react';
 import { useEffect, useRef, useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { FormStatus } from '@/components/ui/field-error';
-import { defaultFileName } from '@/lib/files';
+import { DOCUMENT_TYPE, defaultFileName, formatBytes } from '@/lib/files';
 import type { EditorFile } from '@/lib/types';
 import {
   stepLabel,
@@ -20,15 +20,18 @@ import {
 } from '@/lib/upload-client';
 
 /**
- * Pick one of a location's library images, or upload a new one into the
- * library. Generic over what the pick is for: the caller saves it.
+ * Pick one of a location's library files (images or PDFs), or upload a new
+ * one into the library. Generic over what the pick is for: the caller saves
+ * it.
  */
 export function FilePickerDialog({
   open,
   onOpenChange,
   locationId,
+  kind = 'image',
   files,
-  currentId,
+  currentId = null,
+  setAsProfile = false,
   maxUploadBytes,
   uploadBlocked,
   title,
@@ -40,9 +43,13 @@ export function FilePickerDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   locationId: string;
-  /** Already filtered to what may be picked. */
+  /** What's picked and uploaded: thumbnails for images, a list for PDFs. */
+  kind?: EditorFile['kind'];
+  /** Already filtered to `kind`. */
   files: EditorFile[];
-  currentId: string | null;
+  currentId?: string | null;
+  /** A new upload also becomes the location's photo (finishUpload). */
+  setAsProfile?: boolean;
   maxUploadBytes: number;
   /** Why "Upload new" can't be used right now (a library limit), or null. */
   uploadBlocked: string | null;
@@ -51,9 +58,11 @@ export function FilePickerDialog({
   confirmLabel: string;
   /** Save the pick; resolve to an error message, or null when done. */
   onPick: (file: EditorFile) => Promise<string | null>;
-  /** A new upload, already saved as the pick (setAsProfile). */
+  /** A new upload: already in the library (and the photo, with setAsProfile). */
   onUploaded: (file: EditorFile) => void;
 }) {
+  const isImage = kind === 'image';
+  const noun = isImage ? 'image' : 'PDF';
   const [selected, setSelected] = useState<string | null>(currentId);
   const [pending, startTransition] = useTransition();
   const [step, setStep] = useState('');
@@ -85,7 +94,7 @@ export function FilePickerDialog({
         const saved = await uploadLocationFile(locationId, file, {
           name: defaultFileName(file.name),
           maxUploadBytes,
-          setAsProfile: true,
+          setAsProfile,
           onStep: (s) => setStep(stepLabel(s)),
         });
         onUploaded(saved);
@@ -113,8 +122,40 @@ export function FilePickerDialog({
 
         {files.length === 0 ? (
           <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-            No images in Files yet. Upload one.
+            No {noun}s in Files yet. Upload one.
           </p>
+        ) : !isImage ? (
+          <fieldset className="flex max-h-[50dvh] flex-col gap-2 overflow-y-auto">
+            <legend className="sr-only">PDFs in Files</legend>
+            {files.map((f) => (
+              <label
+                key={f.id}
+                className="group flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border p-2 has-[:checked]:border-foreground has-[:checked]:ring-2 has-[:checked]:ring-foreground has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2"
+              >
+                <input
+                  type="radio"
+                  name="picked-file"
+                  value={f.id}
+                  checked={selected === f.id}
+                  onChange={() => setSelected(f.id)}
+                  className="sr-only"
+                />
+                <FileText aria-hidden className="size-5 shrink-0" />
+                <span className="min-w-0 flex-1 break-words text-sm">
+                  {f.name}{' '}
+                  <span className="text-muted-foreground">
+                    ({formatBytes(f.bytes)})
+                  </span>
+                </span>
+                <span
+                  aria-hidden
+                  className="hidden size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-background group-has-[:checked]:flex"
+                >
+                  <Check className="size-4" />
+                </span>
+              </label>
+            ))}
+          </fieldset>
         ) : (
           // Native radios: arrow keys move the choice, Space/Enter pick.
           <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -167,7 +208,7 @@ export function FilePickerDialog({
           <input
             ref={inputRef}
             type="file"
-            accept="image/*"
+            accept={isImage ? 'image/*' : DOCUMENT_TYPE}
             hidden
             onChange={(e) => {
               const file = e.currentTarget.files?.[0];
@@ -186,12 +227,16 @@ export function FilePickerDialog({
             }}
           >
             <Upload aria-hidden />
-            Upload new image
+            Upload new {noun}
           </Button>
           {files.length > 0 && (
             <Button
               type="button"
-              disabled={pending || !selected || selected === currentId}
+              disabled={
+                pending ||
+                !selected ||
+                (currentId !== null && selected === currentId)
+              }
               onClick={confirm}
             >
               {confirmLabel}

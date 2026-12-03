@@ -38,23 +38,24 @@ Lightweight admin UI for 2–5 authorized editors.
 ├── app/                  # Next.js App Router routes
 │   ├── layout.tsx        # Root layout + site metadata; icon.svg = favicon
 │   ├── (site)/           # Home `/`: layout.tsx = nav + top/footer site sections; page.tsx (server, Drizzle) → MapClient.tsx ('use client'). `/map` 308s here; `/?location=<id>` opens that panel
-│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD); [id]/edit/ = edit page (editors + that location's owners), tabbed Details · Files · People (`?tab=`, lib/editor-tabs.ts); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = library upload/rename/delete + set profile photo
+│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD); [id]/edit/ = edit page (editors + that location's owners), tabbed Details · About · Files · People (`?tab=`, lib/editor-tabs.ts; one tab per content section); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = library upload/rename/delete + set profile photo, content-actions.ts = save a content section (About)
 │   │   └── contact/      # Public contact form: `/contact` (editors) or `/contact?location=<id>` (primary contact, else editors). Email only, nothing stored
 │   ├── sitemap.ts, robots.ts # / + /locations + every published /locations/<id>
 │   ├── admin/            # Editors only: index of admin tools; sections/ (site_sections HTML), editors/ (add/remove editors) — server actions via asUser
 │   ├── login/            # Sign-in / sign-up page (email code default, passkey, password, Google, Facebook)
 │   ├── account/          # Signed-in users: contact info (own `contacts` row), passkeys
 │   └── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
-├── components/           # shadcn components + login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input)
+├── components/           # shadcn components + login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input; `content` prop = long-form toolbar: text size, rule, images + PDF links from Files), ui/rich-text/file-image-node (Lexical node for a library image)
 │   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar — client-only, via MapClient
-│   └── locations/        # location-details (shared by map panel + detail page, no hooks), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit), location-form (create), location-edit-form (edit), location-people (contacts + editors list, per-contact listing editor with live preview), contact-card (public contact block, shared), location-editor-tabs (the edit page's tabs; panels stay mounted), location-files (Files tab: upload queue, rename, delete), profile-photo-field + file-picker-dialog (photo = a pick from the library; the picker is reusable for future file links), edit-link (streams per-request edit access)
+│   └── locations/        # location-details (shared by map panel + detail page, no hooks), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit), location-form (create), location-edit-form (edit), location-people (contacts + editors list, per-contact listing editor with live preview), contact-card (public contact block, shared), location-editor-tabs (the edit page's tabs; panels stay mounted), location-content-form (one content section's tab: editor + own Save), location-files (Files tab: upload queue, rename, delete), profile-photo-field + file-picker-dialog (photo = a pick from the library; the picker also serves the content editor, images or PDFs), edit-link (streams per-request edit access)
 ├── hooks/                # use-is-desktop (SSR-safe)
 ├── lib/
 │   ├── types.ts          # Shared TypeScript types (derived from Drizzle schema/queries)
 │   ├── geo.ts            # LatLng/UserPosition, haversine distanceMiles, formatMiles
 │   ├── db/               # Drizzle: schema.ts, auth-schema.ts (BetterAuth tables), index.ts (server-only client), queries.ts, users.ts, contacts.ts (contact ↔ user linking)
 │   ├── sections.ts       # SECTION_KEYS for site_sections (server-only)
-│   ├── rich-text.ts      # sanitize-html allowlists per use (`section`, `location`), extractLinks (server-only)
+│   ├── rich-text.ts      # sanitize-html allowlists per use (`section`, `location`), sanitizeContent/contentPlainText for content sections, extractLinks (server-only)
+│   ├── content-sections.ts # location content sections (`about`; History next): labels, help, text sizes, max length (client + server)
 │   ├── locations.ts      # CATEGORIES, category labels/colors, status labels + parseLocationForm (shared client/server validation)
 │   ├── format.ts         # schedule/time/phone formatters, directionsUrl
 │   ├── browse.ts         # /locations URL state: parseBrowseParams, browseQuery, matchesName
@@ -93,7 +94,7 @@ Source of truth: `lib/db/schema.ts` (Drizzle). Migrations in `drizzle/` — `npm
 
 | Table                                                   | Purpose                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `social_links` = rich text (sanitized HTML) |
+| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `social_links` + `about` = rich text (sanitized HTML) |
 | `market_schedules`                                      | Weekday + open/close time + optional season dates, per location                                                                     |
 | `contacts`                                              | Manager name/phone/email — PII. Optional `user_id` (unique) = that user's profile; see Auth → Contacts ↔ users                   |
 | `location_contacts`                                     | locations ↔ contacts (many-to-many) + the listing: `is_primary` (one per location, shown on the map), `role` (garden roles; null elsewhere), `public_name`, `show_name/email/phone` (all off by default) |
@@ -202,7 +203,7 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 
 - `status = 'published'` is the public filter — never hard delete; archive with `status = 'archived'`
 - KML import script lives in `scripts/import-kml.ts` — upserts on name + lat + lng; one-line KML addresses split via `parseOneLineAddress`
-- Rich text (`site_sections.html`, `locations.social_links`) is sanitized
+- Rich text (`site_sections.html`, `locations.social_links`, `locations.about`) is sanitized
   on save and again on render via `lib/rich-text.ts`; render it in a `.rich-text` element (`app/globals.css`).
   The `location` profile tags each link with a platform icon class from its host (`link-icon-facebook|instagram|web`,
   glyphs as CSS masks in `globals.css`) — add platforms in `LINK_ICONS` + `PLATFORM_NAMES`. On render, `shortenLinkText` shows a bare-URL link as just its page name `social_links` uses `RichTextEditor` (Lexical); `/admin/sections` is still a raw-HTML textarea (to move to it)
@@ -211,6 +212,12 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 - Files live in Cloudflare R2 bucket `food-system-map`, one library per location (`location_files`): images and PDFs,
   each with a friendly `name`. Content links to a file by id — so far only `locations.profile_file_id` (the hero image);
   future links follow that pattern and use `FilePickerDialog`. Deleting a file clears the profile pointer (FK)
+- Content sections (`lib/content-sections.ts`, one `locations` column + one edit tab each; `about` replaced `notes`):
+  files are referenced by id — `<img data-file-id class="img-align-* img-size-* [img-wrap]">` (set in the editor's Image options dialog; `img-wrap` floats it so text flows beside) and `<a data-file-id class="file-link">`.
+  `sanitizeContent(html, files, 'store')` on save keeps only ids from that location's library (the editor's PDF links
+  arrive as plain links to the file URL and are recognized by it); `'render'` fills `src`/`href` from the library for the
+  page and the editor. A deleted file just drops out. Public lists carry only `about_text` (plain, for search and
+  meta description); the detail page renders the HTML via `getLocationContent`. Not shown in the map panel
 - R2 keys: `locations/<location_id>/files/<uuid>.<ext>` (images also `<uuid>-thumb.<ext>`; pre-library photos keep
   `…/profile/…`). Server-generated, never reused, cached immutable. Public URL = `R2_PUBLIC_BASE_URL` + key, built
   server-side (`publicFileUrl`, `toEditorFile` in `lib/db/queries.ts`). The bucket is public: anyone with a link can open a file
@@ -232,10 +239,6 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 - User-initiated writes go through `asUser(session.user.id, tx => …)` (`lib/db/index.ts`): runs as `app_user`
   with `app.user_id` set, so RLS enforces editor membership and the audit trigger records `*_by`.
   After writes that change the public map, `updateTag(LOCATIONS_TAG)`
-- Uploads: the browser scales (≤1600px + ≤480px thumb, WebP else JPEG), gets presigned PUTs from
-  `startProfileUpload`, PUTs straight to R2, then `finishProfileUpload` HEAD-checks the objects and swaps the
-  row. Old objects are removed by `sweepPrefix` after commit (it also clears abandoned uploads older than 15 min).
-  Never delete a `location_files` row without sweeping its prefix
 - Contact form (`app/(site)/contact/`): mails the location's primary contact (`getContactRecipient`, private email
   included — mailer only, never rendered), else every verified editor (`getEditorEmails`). Sender is Reply-To. Spam:
   honeypot `website` field + timing token; trapped submits get a fake "sent"

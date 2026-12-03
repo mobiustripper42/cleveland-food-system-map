@@ -10,6 +10,7 @@ import LocationDetails, {
 import {
   getEditAccess,
   getEditorContacts,
+  getLocationContent,
   getPublishedLocations,
 } from '@/lib/db/queries';
 import { CATEGORY_LABELS } from '@/lib/locations';
@@ -38,9 +39,9 @@ export async function generateMetadata({
   const summary = `${CATEGORY_LABELS[location.category]} ${
     location.address ? `at ${location.address}` : 'in Cleveland'
   }`;
-  const notes = location.notes?.replace(/\s+/g, ' ').trim();
-  const description = notes
-    ? `${summary}. ${notes.length > 155 ? `${notes.slice(0, 152)}…` : notes}`
+  const about = location.about_text;
+  const description = about
+    ? `${summary}. ${about.length > 155 ? `${about.slice(0, 152)}…` : about}`
     : summary;
   return {
     title: location.name,
@@ -55,7 +56,11 @@ export async function generateMetadata({
 }
 
 export default async function LocationPage({ params }: { params: Params }) {
-  const location = await getLocation((await params).id);
+  const id = (await params).id;
+  const [location, content] = await Promise.all([
+    getLocation(id),
+    getLocationContent(id),
+  ]);
   if (!location) notFound();
 
   const sameAs = extractLinks(location.social_links);
@@ -63,7 +68,7 @@ export default async function LocationPage({ params }: { params: Params }) {
     '@context': 'https://schema.org',
     '@type': 'Place',
     name: location.name,
-    description: location.notes ?? undefined,
+    description: location.about_text || undefined,
     address: location.address ?? undefined,
     url: location.website ?? undefined,
     sameAs: sameAs.length ? sameAs : undefined,
@@ -82,7 +87,7 @@ export default async function LocationPage({ params }: { params: Params }) {
     <article className="mx-auto w-full max-w-2xl">
       <script
         type="application/ld+json"
-        // `<` escaped so notes can't close the script tag.
+        // `<` escaped so About text can't close the script tag.
         dangerouslySetInnerHTML={{
           __html: JSON.stringify(jsonLd).replace(/</g, '\u003c'),
         }}
@@ -94,6 +99,7 @@ export default async function LocationPage({ params }: { params: Params }) {
         location={location}
         heading="h1"
         contacts="all"
+        about={content?.about}
         bodyClassName="px-4 pb-8 pt-3"
       >
         {location.lat !== null && location.lng !== null && (

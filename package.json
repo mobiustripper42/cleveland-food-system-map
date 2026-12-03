@@ -19,6 +19,7 @@
     "@lexical/list": "^0.54.0",
     "@lexical/react": "^0.54.0",
     "@lexical/rich-text": "^0.54.0",
+    "@lexical/selection": "^0.54.0",
     "@lexical/utils": "^0.54.0",
     "@radix-ui/react-label": "^2.1.6",
     "@radix-ui/react-slot": "^1.2.2",

@@ -285,17 +285,6 @@ export function LocationFields({
         />
         {error('social_links')}
       </div>
-
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="loc-notes">Notes</Label>
-        <textarea
-          {...field('notes')}
-          rows={4}
-          maxLength={LOCATION_LIMITS.notes}
-          className={fieldClass}
-        />
-        {error('notes')}
-      </div>
     </>
   );
 }

@@ -3,10 +3,21 @@ import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { cache } from 'react';
 import { formatAddress } from '@/lib/address';
+import {
+  CONTENT_SECTION_LABELS,
+  CONTENT_SECTIONS,
+  type ContentSection,
+} from '@/lib/content-sections';
 import { getFileLimits } from '@/lib/file-limits';
 import { type ContactRole, contactRank } from '@/lib/locations';
 import { publicFileUrl } from '@/lib/r2';
-import { sanitizeRichTextOrNull, shortenLinkText } from '@/lib/rich-text';
+import {
+  contentFileIds,
+  contentPlainText,
+  sanitizeContent,
+  sanitizeRichTextOrNull,
+  shortenLinkText,
+} from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
 import type { Category } from '@/lib/types';
 import { asUser, db, type Tx } from './index';
@@ -45,7 +56,8 @@ const locationColumns = {
   zip: locations.zip,
   website: locations.website,
   social_links: locations.social_links,
-  notes: locations.notes,
+  // Lists only need its text (search); the page renders it (getLocationContent).
+  about: locations.about,
 };
 
 const scheduleColumns = {
@@ -103,6 +115,17 @@ export function toEditorFile({
     url: publicFileUrl(path),
     thumb_url: thumb_path ? publicFileUrl(thumb_path) : null,
   };
+}
+
+/** File id → labels of the content sections whose stored HTML references it. */
+function fileUses(sections: Record<ContentSection, string | null>) {
+  const uses: Record<string, string[]> = {};
+  for (const section of CONTENT_SECTIONS) {
+    for (const id of contentFileIds(sections[section])) {
+      (uses[id] ??= []).push(CONTENT_SECTION_LABELS[section]);
+    }
+  }
+  return uses;
 }
 
 /** Public URLs for a profile row (thumb falls back to the full image). */
@@ -184,20 +207,23 @@ async function selectLocations(q: Tx | typeof db, where: SQL) {
     if (!list) contactsBy.set(location_id, (list = []));
     list.push(c);
   }
-  return rows.map(({ street, city, state, zip, social_links, ...loc }) => ({
-    ...loc,
-    social_links: shortenLinkText(
-      sanitizeRichTextOrNull(social_links, 'location'),
-    ),
-    address: formatAddress({ street, city, state, zip }),
-    ...profileUrls(profileBy.get(loc.id)),
-    schedules: schedules.filter((s) => s.location_id === loc.id),
-    contacts: (contactsBy.get(loc.id) ?? []).sort(
-      (a, b) =>
-        contactRank(loc.category, a) - contactRank(loc.category, b) ||
-        (a.name ?? '').localeCompare(b.name ?? ''),
-    ),
-  }));
+  return rows.map(
+    ({ street, city, state, zip, social_links, about, ...loc }) => ({
+      ...loc,
+      about_text: contentPlainText(about),
+      social_links: shortenLinkText(
+        sanitizeRichTextOrNull(social_links, 'location'),
+      ),
+      address: formatAddress({ street, city, state, zip }),
+      ...profileUrls(profileBy.get(loc.id)),
+      schedules: schedules.filter((s) => s.location_id === loc.id),
+      contacts: (contactsBy.get(loc.id) ?? []).sort(
+        (a, b) =>
+          contactRank(loc.category, a) - contactRank(loc.category, b) ||
+          (a.name ?? '').localeCompare(b.name ?? ''),
+      ),
+    }),
+  );
 }
 
 /** Public map data: published locations + schedules, no audit or PII columns. */
@@ -206,6 +232,30 @@ export async function getPublishedLocations() {
   cacheLife('minutes');
   cacheTag(LOCATIONS_TAG);
   return selectLocations(db, eq(locations.status, 'published'));
+}
+
+/**
+ * A published location's content sections, rendered (file references
+ * resolved against its library). Public; null for anything unpublished.
+ */
+export async function getLocationContent(id: string) {
+  'use cache';
+  cacheLife('minutes');
+  cacheTag(LOCATIONS_TAG);
+  const [[row], fileRows] = await Promise.all([
+    db
+      .select({ about: locations.about })
+      .from(locations)
+      .where(and(eq(locations.id, id), eq(locations.status, 'published'))),
+    db
+      .select(libraryColumns)
+      .from(locationFiles)
+      .innerJoin(locations, eq(locationFiles.location_id, locations.id))
+      .where(and(eq(locations.id, id), eq(locations.status, 'published'))),
+  ]);
+  if (!row) return null;
+  const files = fileRows.map(toEditorFile);
+  return { about: sanitizeContent(row.about, files, 'render') };
 }
 
 /**
@@ -466,7 +516,7 @@ export async function getLocationForEdit(id: string) {
           ward: locations.ward,
           website: locations.website,
           social_links: locations.social_links,
-          notes: locations.notes,
+          about: locations.about,
           profile_file_id: locations.profile_file_id,
         })
         .from(locations)
@@ -511,10 +561,15 @@ export async function getLocationForEdit(id: string) {
         .where(eq(locationOwners.location_id, id))
     : [];
 
-  const { profile_file_id, ...location } = row;
+  const { profile_file_id, about, ...location } = row;
+  const files = fileRows.map(toEditorFile);
   return {
     location,
-    files: fileRows.map(toEditorFile),
+    // Rich-text sections, rendered so the editor shows the images; kept out of
+    // `location` so saving one doesn't remount the Details form.
+    content: { about: sanitizeContent(about, files, 'render') },
+    fileUses: fileUses({ about }),
+    files,
     profileFileId: profile_file_id,
     fileLimits: getFileLimits(),
     editor,

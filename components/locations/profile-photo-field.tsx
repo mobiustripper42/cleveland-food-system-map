@@ -111,6 +111,7 @@ export function ProfilePhotoField({
         locationId={locationId}
         files={images}
         currentId={profileFileId}
+        setAsProfile
         maxUploadBytes={limits.maxUploadBytes}
         uploadBlocked={
           files.length >= limits.maxFiles
