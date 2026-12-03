@@ -124,7 +124,6 @@ export default function LocationPanel({
         <LocationDetails
           location={location}
           contacts="primary"
-          hideNotes
           meta={
             distance !== null && (
               <p className={detailClasses.field}>

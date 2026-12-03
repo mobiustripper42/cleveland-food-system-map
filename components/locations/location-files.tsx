@@ -61,11 +61,14 @@ export function LocationFiles({
   files,
   profileFileId,
   limits,
+  fileUses = {},
 }: {
   locationId: string;
   files: EditorFile[];
   profileFileId: string | null;
   limits: FileLimits;
+  /** File id → labels of the content sections that show it. */
+  fileUses?: Record<string, string[]>;
 }) {
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [status, setStatus] = useState<{
@@ -285,6 +288,7 @@ export function LocationFiles({
               locationId={locationId}
               file={f}
               isProfile={f.id === profileFileId}
+              usedIn={fileUses[f.id] ?? []}
               onStatus={setStatus}
             />
           ))}
@@ -298,11 +302,13 @@ function FileItem({
   locationId,
   file,
   isProfile,
+  usedIn,
   onStatus,
 }: {
   locationId: string;
   file: EditorFile;
   isProfile: boolean;
+  usedIn: string[];
   onStatus: (s: { tone: 'success' | 'error'; text: string }) => void;
 }) {
   const [pending, startTransition] = useTransition();
@@ -543,11 +549,15 @@ function FileItem({
           if (!open) menuRef.current?.focus();
         }}
         title={`Delete “${file.name}”?`}
-        description={
+        description={[
           isProfile
             ? "It's the profile photo, so it comes off the map too. It's removed from storage and can't be recovered."
-            : "It's removed from storage and can't be recovered. Links to it will stop working."
-        }
+            : "It's removed from storage and can't be recovered. Links to it will stop working.",
+          usedIn.length > 0 &&
+            `It's used in ${usedIn.join(' and ')}, and will disappear from there.`,
+        ]
+          .filter(Boolean)
+          .join(' ')}
         confirmLabel="Delete file"
         cancelLabel="Keep file"
         onConfirm={remove}

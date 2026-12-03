@@ -77,7 +77,8 @@ interface LocationRecord {
   zip: string | null;
   ward: number | null;
   website: string | null;
-  notes: string | null;
+  /** Rich text (HTML): the location's About section. */
+  about: string | null;
 }
 
 interface ParsedPlacemark {
@@ -107,8 +108,8 @@ function categoryFromStyleUrl(styleUrl: string | undefined): Category | null {
 // Description parsing
 //
 // Descriptions are <br>-separated lines, mostly "Label: value". Contact lines
-// (manager / email / phone) become contacts and are kept OUT of notes — notes
-// are public, contacts are not. Everything unrecognized goes to notes.
+// (manager / email / phone) become contacts and are kept OUT of about — about
+// is public, contacts are not. Everything unrecognized goes to about.
 // ---------------------------------------------------------------------------
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -136,9 +137,23 @@ function classifyLabel(label: string): LineKind | null {
   return null;
 }
 
+/**
+ * Plain lines → one escaped paragraph with <br>s: the same shape the
+ * location_about migration gave the old notes. Sanitized again on render
+ * (lib/rich-text.ts sanitizeContent).
+ */
+function textToHtml(text: string | null): string | null {
+  if (!text) return null;
+  const escaped = text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  return `<p>${escaped.split('\n').join('<br>')}</p>`;
+}
+
 function parseDescription(html: string) {
   const people: ContactRecord[] = [];
-  const notes: string[] = [];
+  const about: string[] = [];
   let website: string | null = null;
   let address: string | null = null;
 
@@ -177,13 +192,13 @@ function parseDescription(html: string) {
     } else if (kind === 'address') {
       address = value || null;
     } else if (kind !== 'skip') {
-      notes.push(line);
+      about.push(line);
     }
   }
 
   return {
     contacts: people.filter((c) => c.name || c.phone || c.email),
-    notes: notes.join('\n') || null,
+    about: about.join('\n') || null,
     website,
     address,
   };
@@ -294,11 +309,11 @@ function parsePlacemark(
       warnings.push(`"${name}": malformed phone "${c.phone}"`);
   }
   if (
-    desc.notes &&
-    (EMAIL_RE_LOOSE.test(desc.notes) || normalizePhone(desc.notes) !== null)
+    desc.about &&
+    (EMAIL_RE_LOOSE.test(desc.about) || normalizePhone(desc.about) !== null)
   )
     warnings.push(
-      `"${name}": notes look like they contain contact info (public!)`,
+      `"${name}": about text looks like it contains contact info (public!)`,
     );
   if (ward !== null && (ward < 1 || ward > 17))
     warnings.push(`"${name}": ward ${ward} out of range (1–17)`);
@@ -317,7 +332,7 @@ function parsePlacemark(
         ...parseOneLineAddress(address),
         ward,
         website,
-        notes: desc.notes,
+        about: textToHtml(desc.about),
       },
       contacts: desc.contacts,
     },
@@ -451,7 +466,7 @@ async function writeRecords(
             zip: sql`excluded.zip`,
             ward: sql`excluded.ward`,
             website: sql`excluded.website`,
-            notes: sql`excluded.notes`,
+            about: sql`excluded.about`,
           },
         })
         .returning({ id: locations.id, inserted: sql<boolean>`xmax = 0` });

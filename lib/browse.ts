@@ -62,17 +62,17 @@ export function browseQuery({
 }
 
 /**
- * Case-insensitive match on name or notes. One rule for the map and the
+ * Case-insensitive match on name or About text. One rule for the map and the
  * list, so the same search finds the same places on both.
  */
 export function matchesQuery(
-  l: { name: string; notes: string | null },
+  l: { name: string; about_text: string },
   q: string,
 ): boolean {
   const needle = q.trim().toLowerCase();
   return (
     !needle ||
     l.name.toLowerCase().includes(needle) ||
-    (l.notes ?? '').toLowerCase().includes(needle)
+    l.about_text.toLowerCase().includes(needle)
   );
 }

@@ -27,11 +27,11 @@ export const detailClasses = {
 /**
  * Public details for one location. No hooks — renders inside the map's
  * client panel and on the server-rendered /locations/[id] page.
- * `meta` goes under the name; `children` after the notes and contacts.
+ * `meta` goes under the name; `children` after the About section and contacts.
  * `contacts`: 'primary' = the primary contact's shared email/phone, no name
  * (map panel); 'all' = every public contact (detail page). Both list only
- * what the location shares. `hideNotes`: the map panel leaves notes to the
- * full page.
+ * what the location shares. `about`: rendered About HTML (sanitizeContent),
+ * detail page only — the map panel leaves it to the full page.
  */
 export default function LocationDetails({
   location,
@@ -40,12 +40,12 @@ export default function LocationDetails({
   children,
   bodyClassName,
   contacts,
-  hideNotes,
+  about,
 }: {
   location: Location;
   heading?: 'h1' | 'h2';
   contacts?: 'primary' | 'all';
-  hideNotes?: boolean;
+  about?: string | null;
   meta?: ReactNode;
   children?: ReactNode;
   bodyClassName?: string;
@@ -160,15 +160,20 @@ export default function LocationDetails({
           </ul>
         )}
 
-        {location.notes && !hideNotes && (
-          <p
-            className={cn(
-              detailClasses.field,
-              'mt-3 whitespace-pre-line [overflow-wrap:anywhere]',
-            )}
-          >
-            {location.notes}
-          </p>
+        {about && (
+          <section aria-labelledby={`about-${location.id}`} className="mt-4">
+            <SubHeading
+              id={`about-${location.id}`}
+              className="mb-1.5 text-base font-semibold text-foreground"
+            >
+              About
+            </SubHeading>
+            <div
+              className="rich-text rich-content text-base leading-normal text-foreground [overflow-wrap:anywhere]"
+              // Sanitized in lib/db/queries.ts (sanitizeContent).
+              dangerouslySetInnerHTML={{ __html: about }}
+            />
+          </section>
         )}
 
         {shown.length > 0 && (

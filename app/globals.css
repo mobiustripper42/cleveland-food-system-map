@@ -122,3 +122,83 @@
     --link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E");
   }
 }
+
+/* Location content (About, History): library images and PDF links, see
+   sanitizeContent in lib/rich-text.ts. Layout classes sit on the <img> on the
+   public page and on the image's wrapper inside the editor. Left/right sit on
+   their own line unless `img-wrap`, which floats them so text flows beside.
+   Phones (<480px) never float: small images go half width, the rest full,
+   centered. */
+@layer components {
+  .rich-content {
+    @apply flow-root;
+  }
+  .rich-content img {
+    @apply rounded-sm;
+  }
+  .rich-content .img-size-s {
+    width: 25%;
+  }
+  .rich-content .img-size-m {
+    width: 50%;
+  }
+  .rich-content .img-size-l {
+    width: 75%;
+  }
+  .rich-content .img-size-full {
+    width: 100%;
+  }
+  .rich-content .img-align-center {
+    @apply mx-auto block;
+  }
+  .rich-content .img-align-left {
+    @apply mr-auto block;
+  }
+  .rich-content .img-align-right {
+    @apply ml-auto block;
+  }
+  .rich-content .img-align-left.img-wrap {
+    @apply float-left mb-3 mr-4 mt-1;
+  }
+  .rich-content .img-align-right.img-wrap {
+    @apply float-right mb-3 ml-4 mt-1;
+  }
+  /* A full-width image has nothing beside it to wrap. */
+  .rich-content .img-size-full {
+    @apply float-none mx-0 block;
+  }
+  @media (max-width: 479px) {
+    .rich-content .img-align-left,
+    .rich-content .img-align-right,
+    .rich-content .img-wrap {
+      @apply float-none mx-auto block;
+    }
+    .rich-content .img-size-m,
+    .rich-content .img-size-l {
+      width: 100%;
+    }
+    .rich-content .img-size-s {
+      width: 50%;
+    }
+  }
+  .rich-content hr {
+    @apply clear-both my-4;
+  }
+
+  /* PDF link: a document glyph (lucide file-text, ISC) and "(PDF)". */
+  .rich-text a.file-link::before {
+    content: '';
+    display: inline-block;
+    width: 1.125em;
+    height: 1.125em;
+    margin-right: 0.3em;
+    vertical-align: -0.2em;
+    background-color: currentColor;
+    -webkit-mask: var(--file-icon) center / contain no-repeat;
+    mask: var(--file-icon) center / contain no-repeat;
+    --file-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
+  }
+  .rich-text a.file-link::after {
+    content: ' (PDF)';
+  }
+}

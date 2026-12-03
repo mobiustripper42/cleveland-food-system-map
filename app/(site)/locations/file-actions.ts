@@ -19,6 +19,7 @@ import {
   PROFILE_MAX_PX,
 } from '@/lib/files';
 import { getFileLimits } from '@/lib/file-limits';
+import { contentFileIds } from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
 import type { EditorFile } from '@/lib/types';
 import { deleteObjects, headObject, presignPut, sweepPrefix } from '@/lib/r2';
@@ -375,7 +376,10 @@ export async function deleteFile(
 
   const result = await asUser(auth, async (tx) => {
     const [loc] = await tx
-      .select({ profile_file_id: locations.profile_file_id })
+      .select({
+        profile_file_id: locations.profile_file_id,
+        about: locations.about,
+      })
       .from(locations)
       .where(eq(locations.id, locationId));
     const removed = await tx
@@ -391,13 +395,19 @@ export async function deleteFile(
         path: locationFiles.path,
         thumb_path: locationFiles.thumb_path,
       });
-    return { removed, wasProfile: loc?.profile_file_id === fileId };
+    return {
+      removed,
+      // Public pages change too: the profile photo, or content showing it.
+      public:
+        loc?.profile_file_id === fileId ||
+        contentFileIds(loc?.about).includes(fileId),
+    };
   });
   const [file] = result.removed;
   if (!file) return NOT_FOUND;
 
   await sweepLibrary(locationId, fileKeys(file));
-  if (result.wasProfile) updateTag(LOCATIONS_TAG);
+  if (result.public) updateTag(LOCATIONS_TAG);
   refresh();
   return { status: 'done', message: `Deleted “${file.name}”.` };
 }

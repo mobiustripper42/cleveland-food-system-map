@@ -1,5 +1,6 @@
 import 'server-only';
 import sanitizeHtml from 'sanitize-html';
+import { CONTENT_FONT_SIZES, DEFAULT_FONT_SIZE } from './content-sections';
 
 // Editor-authored HTML. Editors are trusted, but accounts get phished: no
 // scripts, iframes, styles, event handlers, or editor-chosen classes (styling
@@ -53,6 +54,174 @@ const socialLink: sanitizeHtml.Transformer = (tagName, attribs) => {
     },
   };
 };
+
+// Location content (About, later History). Files are referenced by id, never
+// by URL: `<img data-file-id>` and `<a data-file-id class="file-link">`. On
+// save the id is checked against the location's library and any src/href is
+// dropped; on render (and for the editor) sanitizeContent fills them in from
+// the library, so a deleted file simply disappears and bucket keys never live
+// in stored HTML.
+
+const IMAGE_ALIGNS = ['left', 'center', 'right'] as const;
+const IMAGE_SIZES = ['s', 'm', 'l', 'full'] as const;
+const IMAGE_CLASSES = [
+  ...IMAGE_ALIGNS.map((a) => `img-align-${a}`),
+  ...IMAGE_SIZES.map((s) => `img-size-${s}`),
+  'img-wrap',
+];
+const FONT_SIZE = new RegExp(
+  `^(${CONTENT_FONT_SIZES.filter((s) => s !== DEFAULT_FONT_SIZE).join('|')})px$`,
+);
+const INLINE_TAGS = ['span', 'strong', 'em', 'b', 'i', 'u', 's'];
+
+const CONTENT_OPTIONS: sanitizeHtml.IOptions = {
+  allowedTags: ['p', 'br', 'hr', 'ul', 'ol', 'li', 'a', 'img', ...INLINE_TAGS],
+  allowedAttributes: {
+    a: ['href', 'target', 'rel', 'class', 'data-file-id'],
+    img: ['src', 'alt', 'class', 'width', 'height', 'data-file-id'],
+    ...Object.fromEntries(INLINE_TAGS.map((t) => [t, ['style']])),
+  },
+  allowedClasses: { a: ['file-link'], img: IMAGE_CLASSES },
+  allowedStyles: Object.fromEntries(
+    INLINE_TAGS.map((t) => [t, { 'font-size': [FONT_SIZE] }]),
+  ),
+  allowedSchemes: ['http', 'https', 'mailto'],
+  allowedSchemesByTag: { img: ['https'] },
+  allowProtocolRelative: false,
+};
+
+/** What sanitizeContent needs to know about one library file. */
+export type ContentFile = {
+  id: string;
+  kind: 'image' | 'document';
+  name: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+};
+
+/** Marks an element for removal (exclusiveFilter), text included. */
+const DROP = 'data-drop';
+
+/**
+ * Sanitized location content, or null when nothing visible is left.
+ * `files`: the location's library — a data-file-id not in it is dropped (an
+ * image) or unlinked (a file link). `mode`: 'store' strips src/href from file
+ * references (saved HTML holds ids only); 'render' fills them in from the
+ * library, for the public page and for loading the editor.
+ */
+export function sanitizeContent(
+  html: string | null | undefined,
+  files: ContentFile[],
+  mode: 'store' | 'render',
+): string | null {
+  if (!html) return null;
+  const byId = new Map(files.map((f) => [f.id, f]));
+  // The editor links PDFs by their public URL (a plain Lexical link).
+  const byUrl = new Map(
+    files.filter((f) => f.kind === 'document').map((f) => [f.url, f]),
+  );
+  const fileFor = (id: string | undefined, kind: ContentFile['kind']) => {
+    const f = id ? byId.get(id) : undefined;
+    return f?.kind === kind ? f : undefined;
+  };
+
+  const clean = sanitizeHtml(html, {
+    ...CONTENT_OPTIONS,
+    transformTags: {
+      img: (tagName, attribs) => {
+        const f = fileFor(attribs['data-file-id'], 'image');
+        if (!f) return { tagName, attribs: { [DROP]: '' } };
+        const out: sanitizeHtml.Attributes = {
+          'data-file-id': f.id,
+          alt: attribs.alt ?? '',
+        };
+        if (attribs.class) out.class = attribs.class;
+        if (mode === 'render') {
+          out.src = f.url;
+          if (f.width) out.width = String(f.width);
+          if (f.height) out.height = String(f.height);
+          out.loading = 'lazy';
+          out.decoding = 'async';
+        }
+        return { tagName, attribs: out };
+      },
+      a: (tagName, attribs) => {
+        const id = attribs['data-file-id'];
+        const linked = attribs.href ? byUrl.get(attribs.href) : undefined;
+        if (id !== undefined || linked) {
+          const f = id !== undefined ? fileFor(id, 'document') : linked;
+          // Its file is gone: keep the words, lose the link.
+          if (!f) return { tagName: 'span', attribs: {} };
+          const base = { 'data-file-id': f.id, class: 'file-link' };
+          if (mode === 'store') return { tagName, attribs: base };
+          return {
+            tagName,
+            attribs: {
+              ...base,
+              href: f.url,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+          };
+        }
+        const rest = { ...attribs };
+        delete rest.class;
+        if (rest.href) {
+          rest.href = rest.href.replace(
+            /^(?:https?:\/\/)+(?=https?:\/\/)/i,
+            '',
+          );
+        }
+        return {
+          tagName,
+          attribs: { ...rest, target: '_blank', rel: 'noopener noreferrer' },
+        };
+      },
+    },
+    // loading/decoding are ours (render only), added after the allowlist.
+    allowedAttributes: {
+      ...CONTENT_OPTIONS.allowedAttributes,
+      img: [
+        ...(CONTENT_OPTIONS.allowedAttributes as Record<string, string[]>).img!,
+        'loading',
+        'decoding',
+        // Read by exclusiveFilter, never output: the element is removed.
+        DROP,
+      ],
+    },
+    exclusiveFilter: (frame) => DROP in frame.attribs,
+  }).trim();
+
+  // An image alone counts as content; an emptied editor (`<p><br></p>`) doesn't.
+  return /<(img|hr)\b/.test(clean) || contentPlainText(clean) ? clean : null;
+}
+
+/** Ids of the library files that stored content references. */
+export function contentFileIds(html: string | null | undefined): string[] {
+  if (!html) return [];
+  return [
+    ...new Set([...html.matchAll(/data-file-id="([^"]+)"/g)].map((m) => m[1]!)),
+  ];
+}
+
+/**
+ * Plain text of stored or rendered content, for search, meta descriptions and
+ * JSON-LD: tags dropped, blocks separated, entities decoded, whitespace
+ * collapsed.
+ */
+export function contentPlainText(html: string | null | undefined): string {
+  if (!html) return '';
+  const spaced = html.replace(/<(?:br|hr)\b[^>]*>|<\/(?:p|li)>/gi, ' ');
+  return decode(
+    sanitizeHtml(spaced, { allowedTags: [], allowedAttributes: {} }).replace(
+      /&nbsp;/g,
+      ' ',
+    ),
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 const PROFILES = {
   /** site_sections: page-level copy, may carry headings and images. */

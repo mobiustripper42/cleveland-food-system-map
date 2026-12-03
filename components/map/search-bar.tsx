@@ -12,7 +12,7 @@ export const SEARCH_INPUT_ID = 'map-search';
 export default function SearchBar({
   value,
   onChange,
-  placeholder = 'Search by name or notes…',
+  placeholder = 'Search by name or description…',
 }: Props) {
   return (
     <div className="relative bg-background px-3 pt-2">
