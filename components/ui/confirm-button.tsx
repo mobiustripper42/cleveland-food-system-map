@@ -22,6 +22,7 @@ export function ConfirmButton({
   title,
   description,
   confirmLabel = 'Remove',
+  cancelLabel,
   onConfirm,
   children,
   variant = 'destructive',
@@ -30,6 +31,7 @@ export function ConfirmButton({
   title: string;
   description?: React.ReactNode;
   confirmLabel?: string;
+  cancelLabel?: string;
   onConfirm: () => void;
 }) {
   return (
@@ -43,6 +45,7 @@ export function ConfirmButton({
         title={title}
         description={description}
         confirmLabel={confirmLabel}
+        cancelLabel={cancelLabel}
         onConfirm={onConfirm}
       />
     </AlertDialog>
@@ -63,6 +66,7 @@ export function ConfirmDialog({
   title: string;
   description?: React.ReactNode;
   confirmLabel?: string;
+  cancelLabel?: string;
   onConfirm: () => void;
 }) {
   return (
@@ -76,11 +80,13 @@ function ConfirmDialogBody({
   title,
   description,
   confirmLabel = 'Remove',
+  cancelLabel = 'Cancel',
   onConfirm,
 }: {
   title: string;
   description?: React.ReactNode;
   confirmLabel?: string;
+  cancelLabel?: string;
   onConfirm: () => void;
 }) {
   return (
@@ -96,7 +102,7 @@ function ConfirmDialogBody({
         )}
       </AlertDialogHeader>
       <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
         <AlertDialogAction onClick={onConfirm}>
           {confirmLabel}
         </AlertDialogAction>

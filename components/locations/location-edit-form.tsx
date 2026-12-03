@@ -39,9 +39,12 @@ function savedMessage(s: Extract<UpdateLocationState, { status: 'saved' }>) {
 export function LocationEditForm({
   location,
   editor,
+  onDirtyChange,
 }: {
   location: EditableLocation['location'];
   editor: boolean;
+  /** Lets the tab strip flag unsaved changes. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [state, formAction, pending] = useActionState(
     updateLocation.bind(null, location.id),
@@ -52,6 +55,7 @@ export function LocationEditForm({
   const [dirty, setDirty] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState<FormData | null>(null);
   useUnsavedChangesGuard(dirty);
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
   useEffect(() => {
     if (state.status === 'saved') setDirty(false);
     if (state.status === 'error') focusFirstInvalid(formRef.current);

@@ -175,6 +175,11 @@ export const locations = pgTable.withRLS(
     // Rich text (sanitized HTML, lib/rich-text.ts 'location' profile).
     social_links: text('social_links'),
     notes: text('notes'),
+    // Hero image: one of this location's library files (kind = image). The
+    // FK (id, profile_file_id) → location_files(location_id, id) ON DELETE
+    // SET NULL (profile_file_id) lives in the location_file_library custom
+    // migration — Drizzle can't express the column list.
+    profile_file_id: text('profile_file_id'),
     ...audit,
   },
   (t) => [
@@ -253,13 +258,16 @@ export const locationOwners = pgTable.withRLS(
   ],
 );
 
-// What a file is for, which decides where the UI shows it. One `profile`
-// (hero image) per location; more types arrive with the features that use them.
-export const locationFileType = pgEnum('location_file_type', ['profile']);
+export const locationFileKind = pgEnum('location_file_kind', [
+  'image',
+  'document',
+]);
 
-// Files in R2 (lib/r2.ts), keyed `locations/<location_id>/<type>/<random>.<ext>`
-// so the bucket browses per location. Keys are never reused; replacing a file
-// is delete + insert, then the old objects are swept from R2.
+// A location's file library in R2 (lib/r2.ts), keyed
+// `locations/<location_id>/files/<random>.<ext>` so the bucket browses per
+// location (pre-library rows keep their `…/profile/…` keys). Keys are never
+// reused. `name` is the editor-facing label — the only updatable column.
+// Content links to files by id (e.g. locations.profile_file_id).
 export const locationFiles = pgTable.withRLS(
   'location_files',
   {
@@ -267,7 +275,8 @@ export const locationFiles = pgTable.withRLS(
     location_id: text('location_id')
       .notNull()
       .references(() => locations.id, { onDelete: 'cascade' }),
-    type: locationFileType('type').notNull(),
+    kind: locationFileKind('kind').notNull(),
+    name: text('name').notNull(),
     // Object keys relative to R2_PUBLIC_BASE_URL, not URLs.
     path: text('path').notNull(),
     // Scaled-down copy, images only.
@@ -280,15 +289,19 @@ export const locationFiles = pgTable.withRLS(
   },
   (t) => [
     index('location_files_location_id_idx').on(t.location_id),
-    uniqueIndex('location_files_one_profile_idx')
-      .on(t.location_id)
-      .where(sql`${t.type} = 'profile'`),
+    // Target of the locations.profile_file_id composite FK: a location can
+    // only point at its own files.
+    unique('location_files_location_id_id_key').on(t.location_id, t.id),
     check('location_files_path_relative', sql`${t.path} !~ '^(/|[a-z]+://)'`),
     check(
       'location_files_thumb_path_relative',
       sql`${t.thumb_path} !~ '^(/|[a-z]+://)'`,
     ),
     check('location_files_bytes_positive', sql`${t.bytes} > 0`),
+    check(
+      'location_files_name_length',
+      sql`char_length(btrim(${t.name})) between 1 and 100`,
+    ),
 
     // Visible exactly when the parent location is (RLS on locations applies
     // inside the subquery).
@@ -297,11 +310,17 @@ export const locationFiles = pgTable.withRLS(
       to: appUser,
       using: sql`exists (select 1 from public.locations l where l.id = ${t.location_id})`,
     }),
-    // Editors and that location's owners add and remove files. No update:
-    // a replacement is a new row with new keys.
+    // Editors and that location's owners add, rename, and remove files.
+    // Update is granted on `name` only (location_file_library migration).
     pgPolicy('location_files_insert_manager', {
       for: 'insert',
       to: appUser,
+      withCheck: sql`${isEditor} or ${ownsLocation(t.location_id)}`,
+    }),
+    pgPolicy('location_files_update_manager', {
+      for: 'update',
+      to: appUser,
+      using: sql`${isEditor} or ${ownsLocation(t.location_id)}`,
       withCheck: sql`${isEditor} or ${ownsLocation(t.location_id)}`,
     }),
     pgPolicy('location_files_delete_manager', {

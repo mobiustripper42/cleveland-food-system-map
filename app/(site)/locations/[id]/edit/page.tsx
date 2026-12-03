@@ -1,19 +1,25 @@
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { Suspense } from 'react';
-import { LocationEditForm } from '@/components/locations/location-edit-form';
-import { LocationPeople } from '@/components/locations/location-people';
-import { ProfileImageField } from '@/components/locations/profile-image-field';
+import { LocationEditorTabs } from '@/components/locations/location-editor-tabs';
 import { getLocationForEdit } from '@/lib/db/queries';
+import { parseEditorTab } from '@/lib/editor-tabs';
 import { getSession } from '@/lib/session';
 
 export const metadata = { title: 'Edit location', robots: { index: false } };
 
 type Params = Promise<{ id: string }>;
+type SearchParams = Promise<{ tab?: string | string[] }>;
 
-export default function EditLocationPage({ params }: { params: Params }) {
+export default function EditLocationPage({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: SearchParams;
+}) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 md:p-10">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-10">
       <div>
         <Link
           href="/locations"
@@ -25,37 +31,29 @@ export default function EditLocationPage({ params }: { params: Params }) {
       {/* params + session are request data: resolve them under Suspense so
           the shell stays static. */}
       <Suspense fallback={<p className="text-sm">Loading…</p>}>
-        <Gate params={params} />
+        <Gate params={params} searchParams={searchParams} />
       </Suspense>
     </div>
   );
 }
 
 // Editors, or owners of this location (RLS decides inside getLocationForEdit).
-async function Gate({ params }: { params: Params }) {
-  const { id } = await params;
+async function Gate({
+  params,
+  searchParams,
+}: {
+  params: Params;
+  searchParams: SearchParams;
+}) {
+  const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   if (!(await getSession())) redirect('/login');
   const data = await getLocationForEdit(id);
   if (!data) notFound();
-  const { location, image, editor, people } = data;
 
   return (
     <>
-      <h1 className="text-2xl font-semibold">Edit {location.name}</h1>
-      <ProfileImageField
-        locationId={location.id}
-        locationName={location.name}
-        image={image}
-      />
-      <hr className="border-foreground/10" />
-      <LocationEditForm location={location} editor={editor} />
-      <hr className="border-foreground/10" />
-      <LocationPeople
-        locationId={location.id}
-        category={location.category}
-        people={people}
-        editor={editor}
-      />
+      <h1 className="text-2xl font-semibold">Edit {data.location.name}</h1>
+      <LocationEditorTabs data={data} initialTab={parseEditorTab(tab)} />
     </>
   );
 }
