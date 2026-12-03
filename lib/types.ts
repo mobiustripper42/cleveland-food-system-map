@@ -28,3 +28,5 @@ export type EditableLocation = NonNullable<
   Awaited<ReturnType<typeof getLocationForEdit>>
 >;
 export type LocationPerson = EditableLocation['people'][number];
+/** One file in a location's library, as the editor UI receives it. */
+export type EditorFile = EditableLocation['files'][number];

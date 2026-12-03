@@ -38,7 +38,7 @@ Lightweight admin UI for 2–5 authorized editors.
 ├── app/                  # Next.js App Router routes
 │   ├── layout.tsx        # Root layout + site metadata; icon.svg = favicon
 │   ├── (site)/           # Home `/`: layout.tsx = nav + top/footer site sections; page.tsx (server, Drizzle) → MapClient.tsx ('use client'). `/map` 308s here; `/?location=<id>` opens that panel
-│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD); [id]/edit/ = edit page (editors + that location's owners) incl. People (contacts + owners in one list); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = upload/remove files
+│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD); [id]/edit/ = edit page (editors + that location's owners), tabbed Details · Files · People (`?tab=`, lib/editor-tabs.ts); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = library upload/rename/delete + set profile photo
 │   │   └── contact/      # Public contact form: `/contact` (editors) or `/contact?location=<id>` (primary contact, else editors). Email only, nothing stored
 │   ├── sitemap.ts, robots.ts # / + /locations + every published /locations/<id>
 │   ├── admin/            # Editors only: index of admin tools; sections/ (site_sections HTML), editors/ (add/remove editors) — server actions via asUser
@@ -47,7 +47,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   └── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
 ├── components/           # shadcn components + login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input)
 │   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar — client-only, via MapClient
-│   └── locations/        # location-details (shared by map panel + detail page, no hooks), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit), location-form (create), location-edit-form (edit), location-people (contacts + editors list, per-contact listing editor with live preview), contact-card (public contact block, shared), profile-image-field (browser-scaled upload to R2), edit-link (streams per-request edit access)
+│   └── locations/        # location-details (shared by map panel + detail page, no hooks), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit), location-form (create), location-edit-form (edit), location-people (contacts + editors list, per-contact listing editor with live preview), contact-card (public contact block, shared), location-editor-tabs (the edit page's tabs; panels stay mounted), location-files (Files tab: upload queue, rename, delete), profile-photo-field + file-picker-dialog (photo = a pick from the library; the picker is reusable for future file links), edit-link (streams per-request edit access)
 ├── hooks/                # use-is-desktop (SSR-safe)
 ├── lib/
 │   ├── types.ts          # Shared TypeScript types (derived from Drizzle schema/queries)
@@ -62,7 +62,8 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── address.ts        # street/city/state/zip helpers: formatAddress, parseOneLineAddress (client/server/scripts)
 │   ├── phone.ts          # normalizePhone — storage format for contact phones (client/server/scripts)
 │   ├── geocode.ts        # US Census geocoder (free, no key) + Cleveland bbox check — form lookup + import-kml
-│   ├── files.ts          # location file types, scaling/size limits, R2 key prefix (client + server)
+│   ├── files.ts          # location file kinds, accepted types, size limits, names, R2 key prefix (client + server)
+│   ├── upload-client.ts  # browser upload: scale images, XHR PUT with progress, startUpload/finishUpload
 │   ├── r2.ts             # Cloudflare R2 (aws4fetch, server-only): presigned PUT, HEAD, list, delete, prefix sweep
 │   ├── auth.ts           # BetterAuth server config (server-only)
 │   ├── auth-client.ts    # BetterAuth React client, for 'use client' code
@@ -96,7 +97,7 @@ Source of truth: `lib/db/schema.ts` (Drizzle). Migrations in `drizzle/` — `npm
 | `market_schedules`                                      | Weekday + open/close time + optional season dates, per location                                                                     |
 | `contacts`                                              | Manager name/phone/email — PII. Optional `user_id` (unique) = that user's profile; see Auth → Contacts ↔ users                   |
 | `location_contacts`                                     | locations ↔ contacts (many-to-many) + the listing: `is_primary` (one per location, shown on the map), `role` (garden roles; null elsewhere), `public_name`, `show_name/email/phone` (all off by default) |
-| `location_files`                                        | Files in R2 per location: `type` enum (`profile` only, one per location), `path`/`thumb_path` = R2 keys. Editors + owners insert/delete |
+| `location_files`                                        | A location's file library in R2: `kind` (`image \| document`), `name` (friendly, 1–100, the only updatable column), `path`/`thumb_path` = R2 keys. Editors + owners insert/rename/delete. `locations.profile_file_id` points at one (composite FK, same location, SET NULL on delete) |
 | `location_owners`                                       | locations ↔ BetterAuth `user` — non-editors who may edit that location's content (not status). Managed on `/locations/<id>/edit` (People) |
 | `site_sections`                                         | Editor HTML per page slot (`key` PK: `top`, `footer`). Public read; sanitized on save and render. No delete — empty hides           |
 | `editors`                                               | Allowlist of BetterAuth `user` ids — managed at `/admin/editors` or `npm run add-editor -- <email>`                                 |
@@ -135,7 +136,8 @@ Never commit secrets. All env vars in Vercel dashboard and `.env.local` locally.
 
 See `.env.example`: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID/SECRET`,
 `FACEBOOK_CLIENT_ID/SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
-`R2_BUCKET`, `R2_PUBLIC_BASE_URL`.
+`R2_BUCKET`, `R2_PUBLIC_BASE_URL`, and optional file limits `LOCATION_MAX_FILES` (10), `LOCATION_MAX_STORAGE_MB` (250),
+`FILE_MAX_UPLOAD_MB` (10) — read server-side in `lib/file-limits.ts`, passed to the edit UI as props.
 No `NEXT_PUBLIC_*` vars — nothing client-side needs config.
 
 `.env.local` is gitignored. `.env.example` is committed with empty values.
@@ -206,10 +208,20 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   glyphs as CSS masks in `globals.css`) — add platforms in `LINK_ICONS` + `PLATFORM_NAMES`. On render, `shortenLinkText` shows a bare-URL link as just its page name `social_links` uses `RichTextEditor` (Lexical); `/admin/sections` is still a raw-HTML textarea (to move to it)
 - Address is stored split (`street`, `city`, `state`, `zip`); public queries join it into one `address` string with `formatAddress`
 - Geocoding: `lib/geocode.ts` (Census, US only, misses bare place names). Admin form looks it up on demand and on save when coordinates are blank — editor-gated so we're not an open geocoding proxy
-- Files live in Cloudflare R2 bucket `food-system-map`, rows in `location_files` with a `type` that says where
-  the UI uses them. Only `profile` (the hero image) so far — add types with the features that use them
-- R2 keys: `locations/<location_id>/<type>/<uuid>.<ext>` (server-generated, never reused, cached immutable).
-  Public URL = `R2_PUBLIC_BASE_URL` + key, built server-side in `lib/db/queries.ts` (`image_url`, `thumb_url`)
+- Files live in Cloudflare R2 bucket `food-system-map`, one library per location (`location_files`): images and PDFs,
+  each with a friendly `name`. Content links to a file by id — so far only `locations.profile_file_id` (the hero image);
+  future links follow that pattern and use `FilePickerDialog`. Deleting a file clears the profile pointer (FK)
+- R2 keys: `locations/<location_id>/files/<uuid>.<ext>` (images also `<uuid>-thumb.<ext>`; pre-library photos keep
+  `…/profile/…`). Server-generated, never reused, cached immutable. Public URL = `R2_PUBLIC_BASE_URL` + key, built
+  server-side (`publicFileUrl`, `toEditorFile` in `lib/db/queries.ts`). The bucket is public: anyone with a link can open a file
+- Limits per location (env, `lib/file-limits.ts`): file count, total stored bytes (thumbs not counted), and max picked
+  file size. `startUpload` checks early; `finishUpload` checks again with the location row locked (`FOR UPDATE`) so
+  concurrent uploads can't overshoot. App-enforced only — a trigger can't read env
+- Uploads (`lib/upload-client.ts`): images are scaled in the browser (≤1600px + ≤480px thumb, WebP else JPEG; the
+  picked file ≤ `FILE_MAX_UPLOAD_MB`, stored ≤2 MB), PDFs go as-is (≤ `FILE_MAX_UPLOAD_MB`). `startUpload` presigns PUTs, the browser PUTs to R2 (XHR for progress), then
+  `finishUpload` HEAD-checks the objects and inserts the row. `sweepLibrary` (file-actions.ts) clears abandoned uploads
+  older than 15 min, keeping every key the DB references — never call `sweepPrefix` on a library prefix without that
+  `keep` list. Never delete a `location_files` row without deleting its objects
 - Public contacts: a contact is private unless its `location_contacts.show_*` flags say otherwise. `selectLocations`
   (`lib/db/queries.ts`) picks only the shared values in SQL — never select contact ids or unshared fields for the public.
   Roles/labels live in `lib/locations.ts` (`roleOptions`, `contactLabel`, `contactRank`). People actions and

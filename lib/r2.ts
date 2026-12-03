@@ -117,9 +117,10 @@ export async function deleteObjects(keys: string[]): Promise<void> {
 const UPLOAD_WINDOW_MS = 15 * 60 * 1000;
 
 /**
- * Cleans one location+type prefix after the DB is committed: deletes `remove`
- * (the files just replaced) and any stray object not in `keep` that is older
- * than an upload window (abandoned uploads). Young strays are left alone so a
+ * Cleans one prefix after the DB is committed: deletes `remove` and any stray
+ * object not in `keep` that is older than an upload window (abandoned
+ * uploads). `keep` must list every key the DB still references under the
+ * prefix — anything else old enough is treated as a stray. Young strays are left alone so a
  * concurrent upload that hasn't finished yet isn't pulled out from under it.
  * Logs instead of throwing — the DB is already right, and the next sweep of
  * the prefix retries.

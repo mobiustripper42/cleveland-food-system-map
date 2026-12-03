@@ -1,8 +1,9 @@
 import 'server-only';
-import { and, asc, eq, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { cache } from 'react';
 import { formatAddress } from '@/lib/address';
+import { getFileLimits } from '@/lib/file-limits';
 import { type ContactRole, contactRank } from '@/lib/locations';
 import { publicFileUrl } from '@/lib/r2';
 import { sanitizeRichTextOrNull, shortenLinkText } from '@/lib/rich-text';
@@ -66,6 +67,44 @@ const profileColumns = {
   height: locationFiles.height,
 };
 
+// The library as the editor sees it (getLocationForEdit).
+const libraryColumns = {
+  id: locationFiles.id,
+  name: locationFiles.name,
+  kind: locationFiles.kind,
+  path: locationFiles.path,
+  thumb_path: locationFiles.thumb_path,
+  content_type: locationFiles.content_type,
+  bytes: locationFiles.bytes,
+  width: locationFiles.width,
+  height: locationFiles.height,
+  created_at: locationFiles.created_at,
+};
+
+/** A library row shaped for the client: public URLs, no R2 keys. */
+export function toEditorFile({
+  path,
+  thumb_path,
+  ...f
+}: {
+  id: string;
+  name: string;
+  kind: 'image' | 'document';
+  path: string;
+  thumb_path: string | null;
+  content_type: string;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  created_at: string;
+}) {
+  return {
+    ...f,
+    url: publicFileUrl(path),
+    thumb_url: thumb_path ? publicFileUrl(thumb_path) : null,
+  };
+}
+
 /** Public URLs for a profile row (thumb falls back to the full image). */
 function profileUrls(
   p: { path: string; thumb_path: string | null } | undefined,
@@ -121,8 +160,8 @@ async function selectLocations(q: Tx | typeof db, where: SQL) {
     q
       .select(profileColumns)
       .from(locationFiles)
-      .innerJoin(locations, eq(locationFiles.location_id, locations.id))
-      .where(and(where, eq(locationFiles.type, 'profile'))),
+      .innerJoin(locations, eq(locations.profile_file_id, locationFiles.id))
+      .where(where),
     q
       .select(publicContactColumns)
       .from(locationContacts)
@@ -410,7 +449,7 @@ export async function getLocationForEdit(id: string) {
   if (!session) return null;
   const editor = await isEditor();
 
-  const [[row], [profile], contactRows] = await asUser(session.user.id, (tx) =>
+  const [[row], fileRows, contactRows] = await asUser(session.user.id, (tx) =>
     Promise.all([
       tx
         .select({
@@ -428,18 +467,15 @@ export async function getLocationForEdit(id: string) {
           website: locations.website,
           social_links: locations.social_links,
           notes: locations.notes,
+          profile_file_id: locations.profile_file_id,
         })
         .from(locations)
         .where(eq(locations.id, id)),
       tx
-        .select(profileColumns)
+        .select(libraryColumns)
         .from(locationFiles)
-        .where(
-          and(
-            eq(locationFiles.location_id, id),
-            eq(locationFiles.type, 'profile'),
-          ),
-        ),
+        .where(eq(locationFiles.location_id, id))
+        .orderBy(desc(locationFiles.created_at), desc(locationFiles.id)),
       tx
         .select({
           id: contacts.id,
@@ -475,12 +511,12 @@ export async function getLocationForEdit(id: string) {
         .where(eq(locationOwners.location_id, id))
     : [];
 
-  const image = profile
-    ? { ...profileUrls(profile), width: profile.width, height: profile.height }
-    : null;
+  const { profile_file_id, ...location } = row;
   return {
-    location: row,
-    image,
+    location,
+    files: fileRows.map(toEditorFile),
+    profileFileId: profile_file_id,
+    fileLimits: getFileLimits(),
     editor,
     people: mergePeople(row.category, contactRows, ownerRows),
   };
