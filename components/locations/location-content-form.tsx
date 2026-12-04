@@ -31,7 +31,7 @@ import type { EditorFile } from '@/lib/types';
 type View = 'edit' | 'preview' | 'html';
 
 /**
- * One rich-text content section (About; History later) with its own Save.
+ * One rich-text content section (About, History) with its own Save.
  * Images and PDF links come from the location's Files. Edit shows images as
  * placeholder cards; Preview renders the unsaved text as the page will, and
  * HTML shows what will be stored — both from the server's own sanitizer.

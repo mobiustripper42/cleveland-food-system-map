@@ -1,5 +1,6 @@
 'use client';
 
+import { Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense, use } from 'react';
 import type { EditAccess } from '@/lib/types';
@@ -9,11 +10,13 @@ function Inner({
   id,
   className,
   style,
+  icon,
 }: {
   access: EditAccess;
   id: string;
   className?: string;
   style?: React.CSSProperties;
+  icon?: boolean;
 }) {
   const ids = use(access);
   if (ids !== 'all' && !ids.includes(id)) return null;
@@ -23,6 +26,7 @@ function Inner({
       className={className ? `link ${className}` : 'link'}
       style={style}
     >
+      {icon && <Pencil aria-hidden className="size-4 shrink-0" />}
       Edit
     </Link>
   );
@@ -38,6 +42,8 @@ export default function EditLink(props: {
   id: string;
   className?: string;
   style?: React.CSSProperties;
+  /** Leading pencil glyph (set the gap in className). */
+  icon?: boolean;
 }) {
   return (
     <Suspense fallback={null}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, FileText, Images, Users } from 'lucide-react';
+import { BookOpen, FileText, History, Images, Users } from 'lucide-react';
 import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -19,6 +19,7 @@ import { ProfilePhotoField } from './profile-photo-field';
 const ICONS: Record<EditorTab, typeof FileText> = {
   details: FileText,
   about: BookOpen,
+  history: History,
   files: Images,
   people: Users,
 };
@@ -82,7 +83,7 @@ export function LocationEditorTabs({
       {/* Sticky so switching is one tap away from anywhere in a long form. */}
       <TabsList
         aria-label="Edit sections"
-        className="sticky top-0 z-10 grid grid-cols-4 bg-background md:flex"
+        className="sticky top-0 z-10 grid grid-cols-5 bg-background md:flex"
       >
         {EDITOR_TABS.map((t) => {
           const Icon = ICONS[t];
@@ -98,7 +99,7 @@ export function LocationEditorTabs({
               />
               {labels[t]}
               {counts[t] !== undefined && (
-                <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">
+                <span className="hidden rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground min-[400px]:inline">
                   {counts[t]}
                 </span>
               )}

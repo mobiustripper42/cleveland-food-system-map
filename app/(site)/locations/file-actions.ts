@@ -379,6 +379,7 @@ export async function deleteFile(
       .select({
         profile_file_id: locations.profile_file_id,
         about: locations.about,
+        history: locations.history,
       })
       .from(locations)
       .where(eq(locations.id, locationId));
@@ -400,7 +401,8 @@ export async function deleteFile(
       // Public pages change too: the profile photo, or content showing it.
       public:
         loc?.profile_file_id === fileId ||
-        contentFileIds(loc?.about).includes(fileId),
+        contentFileIds(loc?.about).includes(fileId) ||
+        contentFileIds(loc?.history).includes(fileId),
     };
   });
   const [file] = result.removed;
