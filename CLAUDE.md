@@ -38,16 +38,16 @@ Lightweight admin UI for 2–5 authorized editors.
 ├── app/                  # Next.js App Router routes
 │   ├── layout.tsx        # Root layout + site metadata; icon.svg = favicon
 │   ├── (site)/           # Home `/`: layout.tsx = nav + top/footer site sections; page.tsx (server, Drizzle) → MapClient.tsx ('use client'). `/map` 308s here; `/?location=<id>` opens that panel
-│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD); [id]/edit/ = edit page (editors + that location's owners), tabbed Details · About · History · Files · People (`?tab=`, lib/editor-tabs.ts; one tab per content section); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = library upload/rename/delete + set profile photo, content-actions.ts = save a content section (About, History)
-│   │   └── contact/      # Public contact form: `/contact` (editors) or `/contact?location=<id>` (primary contact, else editors). Email only, nothing stored
+│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD; tabs About · History · Contact, `#tab` deep-links, lib/location-tabs.ts; Contact = public contacts + streamed contact form); [id]/edit/ = edit page (editors + that location's owners), tabbed Details · About · History · Files · People (`?tab=`, lib/editor-tabs.ts; one tab per content section); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = library upload/rename/delete + set profile photo, content-actions.ts = save a content section (About, History)
+│   │   └── contact/      # General contact form `/contact` (to editors); actions.ts also serves a location's Contact tab (primary contact, else editors). `/contact?location=<id>` redirects to `/locations/<id>#contact`. Email only, nothing stored
 │   ├── sitemap.ts, robots.ts # / + /locations + every published /locations/<id>
 │   ├── admin/            # Editors only: index of admin tools; sections/ (site_sections HTML), editors/ (add/remove editors) — server actions via asUser
 │   ├── login/            # Sign-in / sign-up page (email code default, passkey, password, Google, Facebook)
 │   ├── account/          # Signed-in users: contact info (own `contacts` row), passkeys
 │   └── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
-├── components/           # shadcn components + login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input; `content` prop = long-form toolbar: text size, rule, images + PDF links from Files), ui/rich-text/file-image-node (Lexical node for a library image)
+├── components/           # shadcn components + contact-form (+ StreamedContactForm for prerendered pages), login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input; `content` prop = long-form toolbar: text size, rule, images + PDF links from Files), ui/rich-text/file-image-node (Lexical node for a library image)
 │   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar — client-only, via MapClient
-│   └── locations/        # location-details (shared by map panel + detail page, no hooks), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit), location-form (create), location-edit-form (edit), location-people (contacts + editors list, per-contact listing editor with live preview), contact-card (public contact block, shared), location-editor-tabs (the edit page's tabs; panels stay mounted), location-content-form (one content section's tab: editor + own Save), location-files (Files tab: upload queue, rename, delete), profile-photo-field + file-picker-dialog (photo = a pick from the library; the picker also serves the content editor, images or PDFs), edit-link (streams per-request edit access)
+│   └── locations/        # location-details (header shared by map panel + detail page, plus ContentBody/ContactList; no hooks), location-tabs (detail page tabs), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit), location-form (create), location-edit-form (edit), location-people (contacts + editors list, per-contact listing editor with live preview), contact-card (public contact block, shared), location-editor-tabs (the edit page's tabs; panels stay mounted), location-content-form (one content section's tab: editor + own Save), location-files (Files tab: upload queue, rename, delete), profile-photo-field + file-picker-dialog (photo = a pick from the library; the picker also serves the content editor, images or PDFs), edit-link (streams per-request edit access)
 ├── hooks/                # use-is-desktop (SSR-safe)
 ├── lib/
 │   ├── types.ts          # Shared TypeScript types (derived from Drizzle schema/queries)
@@ -71,7 +71,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── session.ts        # getSession() — the one way server code reads the session
 │   ├── email.ts          # Resend sender (one-time codes, contact form)
 │   ├── contact.ts        # CONTACT_LIMITS, contactHref (client + server)
-│   ├── contact-token.ts  # contact-form timing token (HMAC on BETTER_AUTH_SECRET; <3s or >24h = bot)
+│   ├── contact-token.ts  # contact-form timing token (HMAC on BETTER_AUTH_SECRET; <3s or >24h = bot); getContactFormProps() = token + session defaults, per request
 │   └── utils.ts
 ├── proxy.ts              # Next 16 proxy (formerly middleware) — default-deny, optimistic session-cookie check
 ├── scripts/
@@ -239,7 +239,7 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 - User-initiated writes go through `asUser(session.user.id, tx => …)` (`lib/db/index.ts`): runs as `app_user`
   with `app.user_id` set, so RLS enforces editor membership and the audit trigger records `*_by`.
   After writes that change the public map, `updateTag(LOCATIONS_TAG)`
-- Contact form (`app/(site)/contact/`): mails the location's primary contact (`getContactRecipient`, private email
+- Contact form (`components/contact-form.tsx`, action in `app/(site)/contact/`; per location on its page's Contact tab): mails the location's primary contact (`getContactRecipient`, private email
   included — mailer only, never rendered), else every verified editor (`getEditorEmails`). Sender is Reply-To. Spam:
   honeypot `website` field + timing token; trapped submits get a fake "sent"
 - Unauthenticated access: `proxy.ts` is default-deny; public routes are allowlisted there

@@ -5,7 +5,14 @@ import { notFound } from 'next/navigation';
 import { BackToList } from '@/components/locations/back-to-list';
 import EditLink from '@/components/locations/edit-link';
 import EditorSection from '@/components/locations/editor-section';
-import LocationDetails from '@/components/locations/location-details';
+import { StreamedContactForm } from '@/components/contact-form';
+import LocationDetails, {
+  ContactList,
+  ContentBody,
+} from '@/components/locations/location-details';
+import { LocationTabs } from '@/components/locations/location-tabs';
+import { getContactFormProps } from '@/lib/contact-token';
+import { CONTENT_SECTIONS } from '@/lib/content-sections';
 import {
   getEditAccess,
   getEditorContacts,
@@ -118,16 +125,53 @@ export default async function LocationPage({ params }: { params: Params }) {
       <LocationDetails
         location={location}
         heading="h1"
-        contacts="all"
-        content={content ?? undefined}
-        bodyClassName="px-4 pb-8 pt-3"
-      >
-        {/* Streams in for editors/owners, like Edit above. */}
-        <EditorSection
-          contacts={getEditorContacts()}
-          locationId={location.id}
+        sendMessage={false}
+        bodyClassName="px-4 pb-4 pt-3"
+      />
+      <div className="px-4 pb-8">
+        <LocationTabs
+          panels={{
+            ...Object.fromEntries(
+              CONTENT_SECTIONS.flatMap((section) => {
+                const html = content?.[section];
+                return html
+                  ? [[section, <ContentBody key={section} html={html} />]]
+                  : [];
+              }),
+            ),
+            contact: (
+              <div className="flex flex-col gap-6">
+                {/* No heading: the Contact tab already names it. */}
+                {location.contacts.length > 0 && (
+                  <ContactList location={location} />
+                )}
+                <section aria-labelledby="message-heading">
+                  <h2
+                    id="message-heading"
+                    className="text-base font-semibold text-foreground"
+                  >
+                    Send a message
+                  </h2>
+                  <p className="mb-4 mt-1 text-base text-muted-foreground md:text-sm">
+                    Your message goes to the people who run this location.
+                    They&rsquo;ll see your email address so they can reply.
+                  </p>
+                  {/* Streams in: the token and defaults are per request. */}
+                  <StreamedContactForm
+                    props={getContactFormProps()}
+                    location={{ id: location.id, name: location.name }}
+                  />
+                </section>
+                {/* Streams in for editors, like Edit above. */}
+                <EditorSection
+                  contacts={getEditorContacts()}
+                  locationId={location.id}
+                />
+              </div>
+            ),
+          }}
         />
-      </LocationDetails>
+      </div>
     </article>
   );
 }

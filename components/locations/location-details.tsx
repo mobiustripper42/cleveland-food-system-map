@@ -4,11 +4,6 @@ import type { ReactNode } from 'react';
 import { CategoryIcon } from '@/components/locations/category-icon';
 import { ContactCard } from '@/components/locations/contact-card';
 import { contactHref } from '@/lib/contact';
-import {
-  CONTENT_SECTION_LABELS,
-  CONTENT_SECTIONS,
-  type ContentSection,
-} from '@/lib/content-sections';
 import { directionsUrl, formatSchedule } from '@/lib/format';
 import {
   CATEGORY_COLORS,
@@ -29,15 +24,46 @@ export const detailClasses = {
   link: 'link inline-flex min-h-11 items-center md:min-h-8',
 };
 
+/** Public contacts of a location, as listed by its `location_contacts`. */
+export function ContactList({
+  location,
+  contacts = location.contacts,
+}: {
+  location: Location;
+  contacts?: Location['contacts'];
+}) {
+  return (
+    <ul className="list-none p-0">
+      {contacts.map((c, i) => (
+        <ContactCard
+          key={i}
+          contact={c}
+          label={contactLabel(location.category, c)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** One rendered content section (About, History; sanitizeContent). */
+export function ContentBody({ html }: { html: string }) {
+  return (
+    <div
+      className="rich-text rich-content text-base leading-normal text-foreground [overflow-wrap:anywhere]"
+      // Sanitized in lib/db/queries.ts (sanitizeContent).
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
 /**
  * Public details for one location. No hooks — renders inside the map's
- * client panel and on the server-rendered /locations/[id] page.
- * `meta` goes under the name; `children` after the content sections and contacts.
- * `contacts`: 'primary' = the primary contact's shared email/phone, no name
- * (map panel); 'all' = every public contact (detail page). Both list only
- * what the location shares. `content`: rendered content sections (About,
- * History; sanitizeContent), detail page only — the map panel leaves them to
- * the full page.
+ * client panel and on the server-rendered /locations/[id] page (which puts
+ * content sections and contacts in tabs below it).
+ * `meta` goes under the name; `children` at the end.
+ * `contacts="primary"`: the primary contact's shared email/phone, no name
+ * (map panel). `sendMessage`: the link to the contact form (the detail page
+ * has its own Contact tab).
  */
 export default function LocationDetails({
   location,
@@ -46,12 +72,12 @@ export default function LocationDetails({
   children,
   bodyClassName,
   contacts,
-  content,
+  sendMessage = true,
 }: {
   location: Location;
   heading?: 'h1' | 'h2';
-  contacts?: 'primary' | 'all';
-  content?: Partial<Record<ContentSection, string | null>>;
+  contacts?: 'primary';
+  sendMessage?: boolean;
   meta?: ReactNode;
   children?: ReactNode;
   bodyClassName?: string;
@@ -59,14 +85,12 @@ export default function LocationDetails({
   const directions = directionsUrl(location);
   const SubHeading = Heading === 'h1' ? 'h2' : 'h3';
   const shown =
-    contacts === 'all'
-      ? location.contacts
-      : contacts === 'primary'
-        ? // The map shows no names: just how to reach the primary contact.
-          location.contacts
-            .filter((c) => c.is_primary && (c.email || c.phone))
-            .map((c) => ({ ...c, name: null }))
-        : [];
+    contacts === 'primary'
+      ? // The map shows no names: just how to reach the primary contact.
+        location.contacts
+          .filter((c) => c.is_primary && (c.email || c.phone))
+          .map((c) => ({ ...c, name: null }))
+      : [];
 
   return (
     <>
@@ -145,16 +169,18 @@ export default function LocationDetails({
           </section>
         )}
 
-        {/* Always shown: with no primary contact it goes to the editors. */}
-        <p className={detailClasses.field}>
-          <Link
-            href={contactHref(location.id)}
-            className={`${detailClasses.link} gap-1.5`}
-          >
-            <Mail aria-hidden className="size-4 shrink-0" />
-            Send a message
-          </Link>
-        </p>
+        {/* With no primary contact it goes to the editors. */}
+        {sendMessage && (
+          <p className={detailClasses.field}>
+            <Link
+              href={contactHref(location.id)}
+              className={`${detailClasses.link} gap-1.5`}
+            >
+              <Mail aria-hidden className="size-4 shrink-0" />
+              Send a message
+            </Link>
+          </p>
+        )}
 
         {location.schedules.length > 0 && (
           <ul className="mt-3 list-none p-0" aria-label="Hours">
@@ -166,48 +192,12 @@ export default function LocationDetails({
           </ul>
         )}
 
-        {CONTENT_SECTIONS.map((section) => {
-          const html = content?.[section];
-          if (!html) return null;
-          const id = `${section}-${location.id}`;
-          return (
-            <section key={section} aria-labelledby={id} className="mt-4">
-              <SubHeading
-                id={id}
-                className="mb-1.5 text-base font-semibold text-foreground"
-              >
-                {CONTENT_SECTION_LABELS[section]}
-              </SubHeading>
-              <div
-                className="rich-text rich-content text-base leading-normal text-foreground [overflow-wrap:anywhere]"
-                // Sanitized in lib/db/queries.ts (sanitizeContent).
-                dangerouslySetInnerHTML={{ __html: html }}
-              />
-            </section>
-          );
-        })}
-
         {shown.length > 0 && (
           <section aria-labelledby={`contacts-${location.id}`} className="mt-4">
-            <SubHeading
-              id={`contacts-${location.id}`}
-              className={
-                contacts === 'all'
-                  ? 'mb-1.5 text-base font-semibold text-foreground'
-                  : 'sr-only'
-              }
-            >
-              {contacts === 'all' && shown.length > 1 ? 'Contacts' : 'Contact'}
+            <SubHeading id={`contacts-${location.id}`} className="sr-only">
+              Contact
             </SubHeading>
-            <ul className="list-none p-0">
-              {shown.map((c, i) => (
-                <ContactCard
-                  key={i}
-                  contact={c}
-                  label={contactLabel(location.category, c)}
-                />
-              ))}
-            </ul>
+            <ContactList location={location} contacts={shown} />
           </section>
         )}
 

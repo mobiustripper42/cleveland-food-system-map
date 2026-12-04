@@ -4,6 +4,8 @@ import { CircleCheck } from 'lucide-react';
 import Link from 'next/link';
 import {
   startTransition,
+  Suspense,
+  use,
   useActionState,
   useEffect,
   useRef,
@@ -19,20 +21,31 @@ import {
   type ContactField,
   type ContactState,
   sendContactMessage,
-} from './actions';
+} from '@/app/(site)/contact/actions';
 
 const idle: ContactState = { status: 'idle' };
 
+/** Per-request form inputs: the timing token and the signed-in user's name/email. */
+export type ContactFormProps = {
+  token: string;
+  defaultName: string;
+  defaultEmail: string;
+};
+
+/**
+ * The contact form, general (to the editors) or about a location (to its
+ * primary contact, else the editors). `embedded`: shown on the location's own
+ * page, so the sent state doesn't offer a way back to it.
+ */
 export function ContactForm({
   token,
   location,
   defaultName,
   defaultEmail,
-}: {
-  token: string;
+  embedded = false,
+}: ContactFormProps & {
   location?: { id: string; name: string };
-  defaultName: string;
-  defaultEmail: string;
+  embedded?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(sendContactMessage, idle);
   const formRef = useRef<HTMLFormElement>(null);
@@ -67,7 +80,7 @@ export function ContactForm({
           Any reply will come to your email.
         </p>
         <div className="mt-2 flex flex-wrap gap-x-6">
-          {location && (
+          {location && !embedded && (
             <Link
               href={`/locations/${location.id}`}
               className="link inline-flex min-h-11 items-center"
@@ -179,5 +192,30 @@ export function ContactForm({
         </FormStatus>
       </div>
     </form>
+  );
+}
+
+function Streamed({
+  props,
+  ...rest
+}: {
+  props: Promise<ContactFormProps>;
+  location: { id: string; name: string };
+}) {
+  return <ContactForm {...use(props)} {...rest} embedded />;
+}
+
+/**
+ * The form on a prerendered page: its token and defaults are per request, so
+ * they stream in (pass getContactFormProps() unawaited).
+ */
+export function StreamedContactForm(props: {
+  props: Promise<ContactFormProps>;
+  location: { id: string; name: string };
+}) {
+  return (
+    <Suspense fallback={<p className="py-4 text-muted-foreground">Loading…</p>}>
+      <Streamed {...props} />
+    </Suspense>
   );
 }
