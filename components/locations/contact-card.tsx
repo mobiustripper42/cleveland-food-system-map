@@ -8,7 +8,8 @@ export type ContactCardData = {
 };
 
 /**
- * One contact: optional label (role), name, call and email links. No hooks —
+ * One contact: name with its optional label (role) in parentheses, call and
+ * email links. No hooks —
  * shared by the public details (map panel, /locations/<id>), the editor-only
  * section, and the edit page's preview.
  */
@@ -23,15 +24,23 @@ export function ContactCard({
 }) {
   return (
     <Tag className="mb-2.5 last:mb-0">
-      {label && (
-        <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {label}
-        </div>
-      )}
-      {contact.name && (
+      {contact.name ? (
         <div className="text-base font-semibold text-foreground md:text-sm">
           {contact.name}
+          {label && (
+            <span className="font-normal text-muted-foreground">
+              {' '}
+              ({label})
+            </span>
+          )}
         </div>
+      ) : (
+        // No shared name: the role alone heads the card.
+        label && (
+          <div className="text-base text-muted-foreground md:text-sm">
+            {label}
+          </div>
+        )
       )}
       {contact.phone && (
         <div className={detailClasses.field}>

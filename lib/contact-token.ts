@@ -1,5 +1,7 @@
 import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { connection } from 'next/server';
+import { getSession } from '@/lib/session';
 
 /**
  * Contact-form timing token: `<ms timestamp>.<hmac>`, minted when the form
@@ -30,4 +32,19 @@ export function checkFormToken(token: string, now = Date.now()): boolean {
   }
   const age = now - Number(ts);
   return age >= MIN_MS && age <= MAX_MS;
+}
+
+/**
+ * Per-request contact form inputs: a fresh token plus the signed-in user's
+ * name/email as defaults. Call it unawaited from a prerendered page and stream
+ * the result (StreamedContactForm).
+ */
+export async function getContactFormProps() {
+  await connection(); // The token's timestamp must be the render time.
+  const session = await getSession();
+  return {
+    token: mintFormToken(),
+    defaultName: session?.user.name ?? '',
+    defaultEmail: session?.user.email ?? '',
+  };
 }

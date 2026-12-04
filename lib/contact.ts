@@ -1,8 +1,8 @@
 /** Contact form field limits, shared by the form and its server action. */
 export const CONTACT_LIMITS = { name: 200, email: 254, message: 5000 };
 
-/** The contact page for a location (or the general one). */
+/** A location's Contact tab, or the general contact page. */
 export const contactHref = (locationId?: string) =>
   locationId
-    ? `/contact?location=${encodeURIComponent(locationId)}`
+    ? `/locations/${encodeURIComponent(locationId)}#contact`
     : '/contact';
