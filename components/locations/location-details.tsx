@@ -4,6 +4,11 @@ import type { ReactNode } from 'react';
 import { CategoryIcon } from '@/components/locations/category-icon';
 import { ContactCard } from '@/components/locations/contact-card';
 import { contactHref } from '@/lib/contact';
+import {
+  CONTENT_SECTION_LABELS,
+  CONTENT_SECTIONS,
+  type ContentSection,
+} from '@/lib/content-sections';
 import { directionsUrl, formatSchedule } from '@/lib/format';
 import {
   CATEGORY_COLORS,
@@ -27,11 +32,12 @@ export const detailClasses = {
 /**
  * Public details for one location. No hooks — renders inside the map's
  * client panel and on the server-rendered /locations/[id] page.
- * `meta` goes under the name; `children` after the About section and contacts.
+ * `meta` goes under the name; `children` after the content sections and contacts.
  * `contacts`: 'primary' = the primary contact's shared email/phone, no name
  * (map panel); 'all' = every public contact (detail page). Both list only
- * what the location shares. `about`: rendered About HTML (sanitizeContent),
- * detail page only — the map panel leaves it to the full page.
+ * what the location shares. `content`: rendered content sections (About,
+ * History; sanitizeContent), detail page only — the map panel leaves them to
+ * the full page.
  */
 export default function LocationDetails({
   location,
@@ -40,12 +46,12 @@ export default function LocationDetails({
   children,
   bodyClassName,
   contacts,
-  about,
+  content,
 }: {
   location: Location;
   heading?: 'h1' | 'h2';
   contacts?: 'primary' | 'all';
-  about?: string | null;
+  content?: Partial<Record<ContentSection, string | null>>;
   meta?: ReactNode;
   children?: ReactNode;
   bodyClassName?: string;
@@ -160,21 +166,26 @@ export default function LocationDetails({
           </ul>
         )}
 
-        {about && (
-          <section aria-labelledby={`about-${location.id}`} className="mt-4">
-            <SubHeading
-              id={`about-${location.id}`}
-              className="mb-1.5 text-base font-semibold text-foreground"
-            >
-              About
-            </SubHeading>
-            <div
-              className="rich-text rich-content text-base leading-normal text-foreground [overflow-wrap:anywhere]"
-              // Sanitized in lib/db/queries.ts (sanitizeContent).
-              dangerouslySetInnerHTML={{ __html: about }}
-            />
-          </section>
-        )}
+        {CONTENT_SECTIONS.map((section) => {
+          const html = content?.[section];
+          if (!html) return null;
+          const id = `${section}-${location.id}`;
+          return (
+            <section key={section} aria-labelledby={id} className="mt-4">
+              <SubHeading
+                id={id}
+                className="mb-1.5 text-base font-semibold text-foreground"
+              >
+                {CONTENT_SECTION_LABELS[section]}
+              </SubHeading>
+              <div
+                className="rich-text rich-content text-base leading-normal text-foreground [overflow-wrap:anywhere]"
+                // Sanitized in lib/db/queries.ts (sanitizeContent).
+                dangerouslySetInnerHTML={{ __html: html }}
+              />
+            </section>
+          );
+        })}
 
         {shown.length > 0 && (
           <section aria-labelledby={`contacts-${location.id}`} className="mt-4">

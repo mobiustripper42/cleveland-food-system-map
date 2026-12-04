@@ -38,7 +38,7 @@ Lightweight admin UI for 2–5 authorized editors.
 ├── app/                  # Next.js App Router routes
 │   ├── layout.tsx        # Root layout + site metadata; icon.svg = favicon
 │   ├── (site)/           # Home `/`: layout.tsx = nav + top/footer site sections; page.tsx (server, Drizzle) → MapClient.tsx ('use client'). `/map` 308s here; `/?location=<id>` opens that panel
-│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD); [id]/edit/ = edit page (editors + that location's owners), tabbed Details · About · Files · People (`?tab=`, lib/editor-tabs.ts; one tab per content section); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = library upload/rename/delete + set profile photo, content-actions.ts = save a content section (About)
+│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD); [id]/edit/ = edit page (editors + that location's owners), tabbed Details · About · History · Files · People (`?tab=`, lib/editor-tabs.ts; one tab per content section); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = library upload/rename/delete + set profile photo, content-actions.ts = save a content section (About, History)
 │   │   └── contact/      # Public contact form: `/contact` (editors) or `/contact?location=<id>` (primary contact, else editors). Email only, nothing stored
 │   ├── sitemap.ts, robots.ts # / + /locations + every published /locations/<id>
 │   ├── admin/            # Editors only: index of admin tools; sections/ (site_sections HTML), editors/ (add/remove editors) — server actions via asUser
@@ -55,7 +55,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── db/               # Drizzle: schema.ts, auth-schema.ts (BetterAuth tables), index.ts (server-only client), queries.ts, users.ts, contacts.ts (contact ↔ user linking)
 │   ├── sections.ts       # SECTION_KEYS for site_sections (server-only)
 │   ├── rich-text.ts      # sanitize-html allowlists per use (`section`, `location`), sanitizeContent/contentPlainText for content sections, extractLinks (server-only)
-│   ├── content-sections.ts # location content sections (`about`; History next): labels, help, text sizes, max length (client + server)
+│   ├── content-sections.ts # location content sections (`about`, `history`): labels, help, text sizes, max length (client + server)
 │   ├── locations.ts      # CATEGORIES, category labels/colors, status labels + parseLocationForm (shared client/server validation)
 │   ├── format.ts         # schedule/time/phone formatters, directionsUrl
 │   ├── browse.ts         # /locations URL state: parseBrowseParams, browseQuery, matchesName
@@ -94,7 +94,7 @@ Source of truth: `lib/db/schema.ts` (Drizzle). Migrations in `drizzle/` — `npm
 
 | Table                                                   | Purpose                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `social_links` + `about` = rich text (sanitized HTML) |
+| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `social_links`, `about`, `history` = rich text (sanitized HTML) |
 | `market_schedules`                                      | Weekday + open/close time + optional season dates, per location                                                                     |
 | `contacts`                                              | Manager name/phone/email — PII. Optional `user_id` (unique) = that user's profile; see Auth → Contacts ↔ users                   |
 | `location_contacts`                                     | locations ↔ contacts (many-to-many) + the listing: `is_primary` (one per location, shown on the map), `role` (garden roles; null elsewhere), `public_name`, `show_name/email/phone` (all off by default) |
@@ -203,7 +203,7 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 
 - `status = 'published'` is the public filter — never hard delete; archive with `status = 'archived'`
 - KML import script lives in `scripts/import-kml.ts` — upserts on name + lat + lng; one-line KML addresses split via `parseOneLineAddress`
-- Rich text (`site_sections.html`, `locations.social_links`, `locations.about`) is sanitized
+- Rich text (`site_sections.html`, `locations.social_links`, `locations.about`, `locations.history`) is sanitized
   on save and again on render via `lib/rich-text.ts`; render it in a `.rich-text` element (`app/globals.css`).
   The `location` profile tags each link with a platform icon class from its host (`link-icon-facebook|instagram|web`,
   glyphs as CSS masks in `globals.css`) — add platforms in `LINK_ICONS` + `PLATFORM_NAMES`. On render, `shortenLinkText` shows a bare-URL link as just its page name `social_links` uses `RichTextEditor` (Lexical); `/admin/sections` is still a raw-HTML textarea (to move to it)

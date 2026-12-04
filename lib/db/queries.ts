@@ -244,7 +244,7 @@ export async function getLocationContent(id: string) {
   cacheTag(LOCATIONS_TAG);
   const [[row], fileRows] = await Promise.all([
     db
-      .select({ about: locations.about })
+      .select({ about: locations.about, history: locations.history })
       .from(locations)
       .where(and(eq(locations.id, id), eq(locations.status, 'published'))),
     db
@@ -255,7 +255,10 @@ export async function getLocationContent(id: string) {
   ]);
   if (!row) return null;
   const files = fileRows.map(toEditorFile);
-  return { about: sanitizeContent(row.about, files, 'render') };
+  return {
+    about: sanitizeContent(row.about, files, 'render'),
+    history: sanitizeContent(row.history, files, 'render'),
+  };
 }
 
 /**
@@ -517,6 +520,7 @@ export async function getLocationForEdit(id: string) {
           website: locations.website,
           social_links: locations.social_links,
           about: locations.about,
+          history: locations.history,
           profile_file_id: locations.profile_file_id,
         })
         .from(locations)
@@ -561,14 +565,17 @@ export async function getLocationForEdit(id: string) {
         .where(eq(locationOwners.location_id, id))
     : [];
 
-  const { profile_file_id, about, ...location } = row;
+  const { profile_file_id, about, history, ...location } = row;
   const files = fileRows.map(toEditorFile);
   return {
     location,
     // Rich-text sections, rendered so the editor shows the images; kept out of
     // `location` so saving one doesn't remount the Details form.
-    content: { about: sanitizeContent(about, files, 'render') },
-    fileUses: fileUses({ about }),
+    content: {
+      about: sanitizeContent(about, files, 'render'),
+      history: sanitizeContent(history, files, 'render'),
+    },
+    fileUses: fileUses({ about, history }),
     files,
     profileFileId: profile_file_id,
     fileLimits: getFileLimits(),

@@ -24,6 +24,7 @@ export type SaveContentState =
 /** Section → its `locations` column. */
 const CONTENT_COLUMNS = {
   about: 'about',
+  history: 'history',
 } as const satisfies Record<
   ContentSection,
   keyof typeof locations.$inferInsert

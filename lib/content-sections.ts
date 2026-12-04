@@ -1,19 +1,23 @@
 /**
  * A location's long-form rich-text sections, each a `locations` column and an
- * editor tab (`/locations/<id>/edit?tab=<section>`). Add History here, as a
- * column in lib/db/schema.ts, and in CONTENT_COLUMNS (content-actions.ts).
+ * editor tab (`/locations/<id>/edit?tab=<section>`). A new section also needs
+ * a column in lib/db/schema.ts, CONTENT_COLUMNS (content-actions.ts), and the
+ * selects in lib/db/queries.ts + deleteFile (file-actions.ts).
  * Client + server.
  */
-export const CONTENT_SECTIONS = ['about'] as const;
+export const CONTENT_SECTIONS = ['about', 'history'] as const;
 export type ContentSection = (typeof CONTENT_SECTIONS)[number];
 
 export const CONTENT_SECTION_LABELS: Record<ContentSection, string> = {
   about: 'About',
+  history: 'History',
 };
 
 export const CONTENT_SECTION_HELP: Record<ContentSection, string> = {
   about:
     'Tell visitors about this place: what grows here, who it serves, how to get involved. Shown on the location’s page.',
+  history:
+    'How this place came to be: who started it, when, and what’s changed since. Shown on the location’s page.',
 };
 
 /** Text sizes the editor offers (px). 16 is the default, stored as no size. */
