@@ -8,8 +8,8 @@
  * any sign-in method works), then adds it to `editors`. Safe to re-run. Google
  * sign-ins with the same verified email link to this user automatically.
  *
- * Writes over DATABASE_URL (from .env.local), which bypasses RLS — that's how
- * `editors` rows are meant to be managed.
+ * Writes over DATABASE_URL (from .env.local) with full access — trusted
+ * tooling, like /admin/editors.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';

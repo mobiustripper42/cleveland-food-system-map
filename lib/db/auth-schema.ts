@@ -6,9 +6,8 @@
  * TS keys are camelCase here (unlike schema.ts) because the adapter maps
  * BetterAuth's model field names directly onto them.
  *
- * RLS on with no policies: only the server's DATABASE_URL role (which bypasses
- * RLS) reads these. Sessions and OAuth tokens must never reach app_user or any
- * hosted data API.
+ * Server only: BetterAuth and a few editor-gated queries read these. Sessions
+ * and OAuth tokens must never reach a page, the client, or a hosted data API.
  */
 import {
   boolean,
@@ -19,7 +18,7 @@ import {
   timestamp,
 } from 'drizzle-orm/pg-core';
 
-export const user = pgTable.withRLS('user', {
+export const user = pgTable('user', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   email: text('email').notNull().unique(),
@@ -32,7 +31,7 @@ export const user = pgTable.withRLS('user', {
     .notNull(),
 });
 
-export const session = pgTable.withRLS(
+export const session = pgTable(
   'session',
   {
     id: text('id').primaryKey(),
@@ -51,7 +50,7 @@ export const session = pgTable.withRLS(
   (table) => [index('session_userId_idx').on(table.userId)],
 );
 
-export const account = pgTable.withRLS(
+export const account = pgTable(
   'account',
   {
     id: text('id').primaryKey(),
@@ -75,7 +74,7 @@ export const account = pgTable.withRLS(
   (table) => [index('account_userId_idx').on(table.userId)],
 );
 
-export const verification = pgTable.withRLS(
+export const verification = pgTable(
   'verification',
   {
     id: text('id').primaryKey(),
@@ -92,7 +91,7 @@ export const verification = pgTable.withRLS(
 );
 
 // @better-auth/passkey — WebAuthn credentials, added from /account.
-export const passkey = pgTable.withRLS(
+export const passkey = pgTable(
   'passkey',
   {
     id: text('id').primaryKey(),

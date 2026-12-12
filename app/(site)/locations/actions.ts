@@ -35,7 +35,7 @@ export type CreateLocationState =
 
 type ErrorState = Extract<CreateLocationState, { status: 'error' }>;
 
-/** Maps RLS/trigger denials and the name+coords unique key; rethrows the rest. */
+/** Maps trigger denials and the name+coords unique key; rethrows the rest. */
 function writeError(err: unknown): ErrorState {
   const { code, constraint } = pgCode(err);
   if (code === '42501') return { status: 'error', message: 'Not allowed.' };
@@ -78,8 +78,7 @@ export async function createLocation(
   const session = await getSession();
   if (!session) return { status: 'error', message: 'Sign in again.' };
 
-  // Checked up front so non-editors can't use the geocoder through us; the
-  // insert itself is enforced again by RLS.
+  // The only gate (no RLS); up front so non-editors can't use the geocoder.
   if (!(await isEditor())) return { status: 'error', message: 'Not allowed.' };
 
   const parsed = parseLocationForm(formData);
@@ -98,7 +97,6 @@ export async function createLocation(
   const geocoded = await fillCoordinates(values);
 
   try {
-    // RLS (locations_insert_editor) decides; non-editors raise 42501.
     const [row] = await asUser(session.user.id, (tx) =>
       tx.insert(locations).values(values).returning({ id: locations.id }),
     );
@@ -189,7 +187,7 @@ export async function updateLocation(
 ): Promise<UpdateLocationState> {
   const session = await getSession();
   if (!session) return { status: 'error', message: 'Sign in again.' };
-  // Checked up front so it also gates the geocoder; RLS enforces it again.
+  // The only gate (no RLS); up front so it also gates the geocoder.
   if (typeof id !== 'string' || !(await canEditLocation(id))) {
     return { status: 'error', message: 'Not allowed.' };
   }
@@ -216,7 +214,6 @@ export async function updateLocation(
   const geocoded = await fillCoordinates(values);
 
   try {
-    // RLS (editor or owner update policy) decides; a filtered row → 0 rows.
     const updated = await asUser(session.user.id, (tx) =>
       tx
         .update(locations)

@@ -3,8 +3,9 @@
  * scripts/import-kml.ts, so no `server-only` and `.ts` imports.
  *
  * Linking is proof-based: a contact joins a user only when that user's email
- * is verified and matches. Contacts never create users. Pass an owner-role db
- * — the contacts_link_guard trigger refuses user_id changes from app_user.
+ * is verified and matches. Contacts never create users. Pass `db`, not an
+ * asUser() transaction — the contacts_link_guard trigger refuses user_id
+ * changes made there.
  */
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';

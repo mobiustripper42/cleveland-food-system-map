@@ -3,8 +3,9 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
-// DATABASE_URL connects as a role that bypasses RLS — every query must apply
-// its own visibility rules (see queries.ts). Behind a transaction pooler (e.g.
+// DATABASE_URL has full access and there is no RLS — every query applies its
+// own visibility rules and every write its own access check (isEditor /
+// canEditLocation in queries.ts). Behind a transaction pooler (e.g.
 // Supabase port 6543) prepared statements aren't supported, hence prepare: false.
 const globalForDb = globalThis as { pgClient?: postgres.Sql };
 
@@ -22,10 +23,12 @@ export const db = drizzle({ client });
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /**
- * Runs `fn` in a transaction as the `app_user` role with `app.user_id` set, so
- * RLS applies and public.current_user_id() resolves (the audit trigger records
- * who wrote). Use for every user-initiated write. `userId` must come from a
- * verified session (`getSession()` in lib/session.ts), never from client input.
+ * Runs `fn` in a transaction with `app.user_id` set (transaction-local), so
+ * public.current_user_id() resolves: the audit trigger records who wrote, and
+ * the status and contact-link triggers apply. Use for every user-initiated
+ * write. It does NOT authorize — check isEditor() / canEditLocation() first.
+ * `userId` must come from a verified session (`getSession()` in
+ * lib/session.ts), never from client input.
  */
 export function asUser<T>(
   userId: string,
@@ -33,7 +36,6 @@ export function asUser<T>(
 ): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
-    await tx.execute(sql`set local role app_user`);
     return fn(tx);
   });
 }

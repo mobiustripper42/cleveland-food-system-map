@@ -3,7 +3,7 @@
 import { eq } from 'drizzle-orm';
 import { updateTag } from 'next/cache';
 import { asUser } from '@/lib/db';
-import { SECTIONS_TAG } from '@/lib/db/queries';
+import { isEditor, SECTIONS_TAG } from '@/lib/db/queries';
 import { siteSections } from '@/lib/db/schema';
 import {
   isSectionKey,
@@ -23,6 +23,7 @@ export async function saveSection(
 ): Promise<SaveSectionState> {
   const session = await getSession();
   if (!session) return { status: 'error', message: 'Sign in again.' };
+  if (!(await isEditor())) return { status: 'error', message: 'Not allowed.' };
 
   const key = formData.get('key');
   const raw = formData.get('html');
@@ -37,7 +38,6 @@ export async function saveSection(
   }
 
   const html = sanitizeSectionHtml(raw);
-  // RLS (editors only) decides; a non-editor's update matches zero rows.
   const updated = await asUser(session.user.id, (tx) =>
     tx
       .update(siteSections)
@@ -46,7 +46,7 @@ export async function saveSection(
       .returning({ key: siteSections.key }),
   );
   if (updated.length === 0) {
-    return { status: 'error', message: 'Not allowed.' };
+    return { status: 'error', message: 'Invalid section.' };
   }
 
   updateTag(SECTIONS_TAG);

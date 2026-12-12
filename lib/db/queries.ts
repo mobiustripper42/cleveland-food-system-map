@@ -1,5 +1,15 @@
 import 'server-only';
-import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
+import {
+  type AnyColumn,
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  ne,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { cacheLife, cacheTag } from 'next/cache';
 import { cache } from 'react';
 import { formatAddress } from '@/lib/address';
@@ -20,7 +30,7 @@ import {
 } from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
 import type { Category } from '@/lib/types';
-import { asUser, db, type Tx } from './index';
+import { db, type Tx } from './index';
 import {
   contacts,
   editors,
@@ -263,15 +273,15 @@ export async function getLocationContent(id: string) {
 
 /**
  * Draft and archived locations the request may edit — all of them for
- * editors, their own for owners, [] when signed out. Read through asUser so
- * RLS decides. Reads the session: never call inside 'use cache'.
+ * editors, their own for owners, [] when signed out. Reads the session: never
+ * call inside 'use cache'.
  */
 export async function getManagedLocations() {
-  const userId = (await getSession())?.user.id;
-  if (!userId) return [];
-  return asUser(userId, (tx) =>
-    selectLocations(tx, ne(locations.status, 'published')),
-  );
+  const access = await getEditAccess();
+  const unpublished = ne(locations.status, 'published');
+  if (access === 'all') return selectLocations(db, unpublished);
+  if (!access.length) return [];
+  return selectLocations(db, and(unpublished, inArray(locations.id, access))!);
 }
 
 /** Expire with updateTag() after saving a site section. */
@@ -330,9 +340,8 @@ export const isEditor = cache(async (): Promise<boolean> => {
 
 /**
  * Manager contacts for published locations, keyed by location id — or null
- * unless the request comes from an editor. Mirrors the contacts RLS policy,
- * but `db` bypasses RLS, so this editor check is the only thing keeping PII
- * off the page.
+ * unless the request comes from an editor. This editor check is the only
+ * thing keeping PII off the page.
  */
 export async function getEditorContacts() {
   if (!(await isEditor())) return null;
@@ -397,9 +406,35 @@ export const getEditAccess = cache(async (): Promise<'all' | string[]> => {
   return rows.map((r) => r.id);
 });
 
+/**
+ * Whether the app may let this request write to location `id`: editors any,
+ * owners their own. The only gate on location writes — there is no RLS.
+ */
 export async function canEditLocation(id: string): Promise<boolean> {
   const access = await getEditAccess();
   return access === 'all' || access.includes(id);
+}
+
+/**
+ * SQL: the contact is on at least one location, and `userId` owns every
+ * location it's on. With `contacts.user_id is null`, it's the rule for an
+ * owner (non-editor) editing a contact — editing a shared contact would change
+ * other sites' listings, and a claimed one belongs to its user.
+ */
+export function ownsAllContactLocations(
+  contactId: AnyColumn | SQL | string,
+  userId: string,
+): SQL {
+  return sql`(exists (
+      select 1 from ${locationContacts} lc where lc.contact_id = ${contactId}
+    ) and not exists (
+      select 1 from ${locationContacts} lc
+      where lc.contact_id = ${contactId}
+        and not exists (
+          select 1 from ${locationOwners} o
+          where o.location_id = lc.location_id and o.user_id = ${userId}
+        )
+    ))`;
 }
 
 /** How a location lists one contact (location_contacts columns). */
@@ -494,69 +529,65 @@ function mergePeople(
 
 /**
  * The full row (any status) for the edit form, or null if the caller can't
- * edit it. Read through asUser so RLS (editor or owner) decides — including
- * which contacts show. Owners are listed for editors only.
+ * edit it (editors any, owners their own). Owners are listed for editors only.
  */
 export async function getLocationForEdit(id: string) {
   const session = await getSession();
-  if (!session) return null;
+  if (!session || !(await canEditLocation(id))) return null;
   const editor = await isEditor();
 
-  const [[row], fileRows, contactRows] = await asUser(session.user.id, (tx) =>
-    Promise.all([
-      tx
-        .select({
-          id: locations.id,
-          name: locations.name,
-          category: locations.category,
-          status: locations.status,
-          lat: locations.lat,
-          lng: locations.lng,
-          street: locations.street,
-          city: locations.city,
-          state: locations.state,
-          zip: locations.zip,
-          ward: locations.ward,
-          website: locations.website,
-          social_links: locations.social_links,
-          about: locations.about,
-          history: locations.history,
-          profile_file_id: locations.profile_file_id,
-        })
-        .from(locations)
-        .where(eq(locations.id, id)),
-      tx
-        .select(libraryColumns)
-        .from(locationFiles)
-        .where(eq(locationFiles.location_id, id))
-        .orderBy(desc(locationFiles.created_at), desc(locationFiles.id)),
-      tx
-        .select({
-          id: contacts.id,
-          name: contacts.name,
-          phone: contacts.phone,
-          email: contacts.email,
-          user_id: contacts.user_id,
-          is_primary: locationContacts.is_primary,
-          role: locationContacts.role,
-          public_name: locationContacts.public_name,
-          show_name: locationContacts.show_name,
-          show_email: locationContacts.show_email,
-          show_phone: locationContacts.show_phone,
-          // Mirrors contacts_update_owner; editors may edit any contact.
-          editable: editor
-            ? sql<boolean>`true`
-            : sql<boolean>`(${contacts.user_id} is null and public.owns_all_contact_locations(${contacts.id}))`,
-        })
-        .from(locationContacts)
-        .innerJoin(contacts, eq(locationContacts.contact_id, contacts.id))
-        .where(eq(locationContacts.location_id, id)),
-    ]),
-  );
+  const [[row], fileRows, contactRows] = await Promise.all([
+    db
+      .select({
+        id: locations.id,
+        name: locations.name,
+        category: locations.category,
+        status: locations.status,
+        lat: locations.lat,
+        lng: locations.lng,
+        street: locations.street,
+        city: locations.city,
+        state: locations.state,
+        zip: locations.zip,
+        ward: locations.ward,
+        website: locations.website,
+        social_links: locations.social_links,
+        about: locations.about,
+        history: locations.history,
+        profile_file_id: locations.profile_file_id,
+      })
+      .from(locations)
+      .where(eq(locations.id, id)),
+    db
+      .select(libraryColumns)
+      .from(locationFiles)
+      .where(eq(locationFiles.location_id, id))
+      .orderBy(desc(locationFiles.created_at), desc(locationFiles.id)),
+    db
+      .select({
+        id: contacts.id,
+        name: contacts.name,
+        phone: contacts.phone,
+        email: contacts.email,
+        user_id: contacts.user_id,
+        is_primary: locationContacts.is_primary,
+        role: locationContacts.role,
+        public_name: locationContacts.public_name,
+        show_name: locationContacts.show_name,
+        show_email: locationContacts.show_email,
+        show_phone: locationContacts.show_phone,
+        // Same rule saveContact enforces; editors may edit any contact.
+        editable: editor
+          ? sql<boolean>`true`
+          : sql<boolean>`(${contacts.user_id} is null and ${ownsAllContactLocations(contacts.id, session.user.id)})`,
+      })
+      .from(locationContacts)
+      .innerJoin(contacts, eq(locationContacts.contact_id, contacts.id))
+      .where(eq(locationContacts.location_id, id)),
+  ]);
   if (!row) return null;
 
-  // A row visible through RLS is editable: select and update policies match.
-  // `user` has no app_user grants, hence db (owner) after the editor check.
+  // Account emails: editors only.
   const ownerRows = editor
     ? await db
         .select({ user_id: user.id, name: user.name, email: user.email })
@@ -584,29 +615,24 @@ export async function getLocationForEdit(id: string) {
   };
 }
 
-/**
- * The signed-in user's own contact (their profile), or null. Read through
- * asUser so the contacts_select_self policy decides.
- */
+/** The signed-in user's own contact (their profile), or null. */
 export async function getOwnContact(userId: string) {
-  const [row] = await asUser(userId, (tx) =>
-    tx
-      .select({
-        id: contacts.id,
-        name: contacts.name,
-        phone: contacts.phone,
-        email: contacts.email,
-      })
-      .from(contacts)
-      .where(eq(contacts.user_id, userId)),
-  );
+  const [row] = await db
+    .select({
+      id: contacts.id,
+      name: contacts.name,
+      phone: contacts.phone,
+      email: contacts.email,
+    })
+    .from(contacts)
+    .where(eq(contacts.user_id, userId));
   return row ?? null;
 }
 
 /**
  * Where a contact-form message about this location goes: its primary
- * contact's email, shared publicly or not. Published locations only. Reads
- * with `db` (bypasses RLS) by design — the email goes only to the mailer in
+ * contact's email, shared publicly or not. Published locations only. The
+ * private email goes only to the mailer in
  * app/(site)/contact/actions.ts, never to a page or the client.
  */
 export async function getContactRecipient(
