@@ -2,8 +2,8 @@
  * Shared by the app (/admin/editors) and scripts/add-editor.ts, so no
  * `server-only` and `.ts` imports (scripts run under plain Node).
  *
- * `user` is a BetterAuth table with no app_user grants: pass an owner-role
- * db/transaction, and only after verifying the caller may do this.
+ * `user` is a BetterAuth table: call only after verifying the caller may
+ * do this (e.g. isEditor()).
  */
 import { sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';

@@ -32,7 +32,7 @@ jobs:
             '{
               model: "claude-sonnet-4-20250514",
               max_tokens: 1024,
-              system: "You are a code reviewer for a React + TypeScript + Supabase web app. Review the diff for: TypeScript correctness, exposed secrets or API keys, Supabase RLS policy gaps, mobile layout issues (mobile-first, 320px baseline), and general bugs. Be concise.",
+              system: "You are a code reviewer for a Next.js + TypeScript + Postgres web app. Review the diff for: TypeScript correctness, exposed secrets or API keys, server actions or queries that write or return non-public data without an isEditor()/canEditLocation() check (there is no RLS), mobile layout issues (mobile-first, 320px baseline), and general bugs. Be concise.",
               messages: [{ role: "user", content: $diff }]
             }' \
             | curl -s \

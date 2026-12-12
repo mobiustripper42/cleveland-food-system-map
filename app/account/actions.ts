@@ -52,12 +52,12 @@ export async function saveProfile(
   }
 
   try {
-    // Linking and creating set user_id, which only the owner role may do
+    // Linking and creating set user_id, which only code outside asUser may do
     // (contacts_link_guard); the session above is the proof.
     await ensureUserContact(db, user);
 
-    // The edit itself runs as the user: RLS (contacts_update_self) and the
-    // audit trigger apply.
+    // Only their own contact (where user_id = them); asUser so the audit
+    // trigger records who wrote.
     const updated = await asUser(user.id, (tx) =>
       tx
         .update(contacts)

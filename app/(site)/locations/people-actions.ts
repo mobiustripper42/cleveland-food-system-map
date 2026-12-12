@@ -3,14 +3,20 @@
 /**
  * People on /locations/<id>/edit: contacts (location_contacts) and owners
  * (location_owners), shown as one list. Editors manage both; a location's
- * owners manage its contacts (RLS decides what they can touch).
+ * owners manage its contacts. access() gates every action; owners may edit a
+ * contact's details only per ownsAllContactLocations (no RLS backstop).
  */
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { refresh, updateTag } from 'next/cache';
 import { asUser, db, type Tx } from '@/lib/db';
 import { ensureUserContact, reconcileUserContact } from '@/lib/db/contacts';
 import { pgCode } from '@/lib/db/errors';
-import { canEditLocation, isEditor, LOCATIONS_TAG } from '@/lib/db/queries';
+import {
+  canEditLocation,
+  isEditor,
+  LOCATIONS_TAG,
+  ownsAllContactLocations,
+} from '@/lib/db/queries';
 import {
   contacts,
   locationContacts,
@@ -66,7 +72,7 @@ function changed() {
   refresh();
 }
 
-/** Maps RLS denials; rethrows the rest. */
+/** Maps trigger denials (42501); rethrows the rest. */
 function writeError(err: unknown): PeopleActionState {
   if (pgCode(err).code === '42501') return NOT_ALLOWED;
   throw err;
@@ -77,9 +83,25 @@ const field = (formData: FormData, name: string) => {
   return typeof v === 'string' ? v : '';
 };
 
-/** Fills a contact's blank name/phone (never overwrites). RLS may skip it. */
+/**
+ * Which contacts `who` may edit: editors any; owners only unclaimed ones whose
+ * every location is theirs.
+ */
+const mayEdit = (who: Who) =>
+  who.editor
+    ? undefined
+    : and(
+        isNull(contacts.user_id),
+        ownsAllContactLocations(contacts.id, who.userId),
+      );
+
+/**
+ * Fills a contact's blank name/phone (never overwrites). Skipped for a
+ * contact the caller may not edit (claimed, or on someone else's location).
+ */
 async function fillBlanks(
   tx: Tx,
+  who: Who,
   contactId: string,
   name: string | null,
   phone: string | null,
@@ -91,7 +113,7 @@ async function fillBlanks(
       name: sql`coalesce(${contacts.name}, ${name})`,
       phone: sql`coalesce(${contacts.phone}, ${phone})`,
     })
-    .where(eq(contacts.id, contactId));
+    .where(and(eq(contacts.id, contactId), mayEdit(who)));
 }
 
 /** Attaches a contact; it becomes primary if the location has none yet. */
@@ -107,7 +129,7 @@ async function link(tx: Tx, locationId: string, contactId: string) {
     .returning({ contact_id: locationContacts.contact_id });
 }
 
-/** Account row (owner db) for proof-based contact linking. */
+/** Account row for proof-based contact linking. */
 async function userById(id: string) {
   const [u] = await db
     .select({
@@ -142,15 +164,15 @@ async function grantOwner(who: Who, locationId: string, email: string) {
 
 /**
  * Attaches the contact with this email (reused across locations — emails are
- * unique), or a new one. New contacts are created as the caller, so owners
- * go through contacts_insert_owner.
+ * unique), or a new one. New contacts are never claimed here (claimByEmail
+ * links them afterwards, outside asUser).
  */
 async function attachContact(
   who: Who,
   locationId: string,
   c: { email: string | null; name: string | null; phone: string | null },
 ): Promise<{ added: boolean; reused: boolean }> {
-  // Owner db: the existing contact may be on locations the caller can't see.
+  // Any contact with this email, wherever it's listed.
   const [existing] = c.email
     ? await db
         .select({ id: contacts.id })
@@ -161,14 +183,13 @@ async function attachContact(
   const added = await asUser(who.userId, async (tx) => {
     if (existing) {
       const rows = await link(tx, locationId, existing.id);
-      await fillBlanks(tx, existing.id, c.name, c.phone);
+      await fillBlanks(tx, who, existing.id, c.name, c.phone);
       return rows.length > 0;
     }
-    // Not visible to an owner until linked, so no RETURNING: take the id first.
-    const [{ id }] = await tx.execute<{ id: string }>(
-      sql`select public.gen_ksuid() as id`,
-    );
-    await tx.insert(contacts).values({ id, ...c });
+    const [{ id }] = await tx
+      .insert(contacts)
+      .values(c)
+      .returning({ id: contacts.id });
     return (await link(tx, locationId, id)).length > 0;
   });
 
@@ -178,7 +199,7 @@ async function attachContact(
 
 /**
  * A verified account with this email claims its unclaimed contact (no-op if
- * none, or unverified). Owner db; `email` must be normalized.
+ * none, or unverified). Outside asUser; `email` must be normalized.
  */
 async function claimByEmail(email: string) {
   const [account] = await db
@@ -262,7 +283,7 @@ export async function addPerson(
         const contactId = await ensureUserContact(db, account);
         const linked = await asUser(who.userId, async (tx) => {
           const rows = await link(tx, locationId, contactId!);
-          await fillBlanks(tx, contactId!, name, phone);
+          await fillBlanks(tx, who, contactId!, name, phone);
           return rows.length > 0;
         });
         notes.push(linked ? 'Added as a contact.' : 'Already a contact.');
@@ -468,12 +489,12 @@ function parseListing(formData: FormData): Listing | PeopleActionState {
  * The row editor: how this location lists a contact (primary, role, what's
  * public) and — when the form sends `details=1` — the contact's own details.
  *
- * Listing: anyone who can edit the location (RLS: editors, owners). Making
+ * Listing: anyone who can edit the location (editors, owners). Making
  * someone primary takes the flag from the current primary in the same
  * transaction (one per location, enforced by a unique index).
  *
  * Details: editors any contact; owners unclaimed contacts on only their
- * locations (contacts_update_owner). A claimed email mirrors the account's
+ * locations (mayEdit). A claimed email mirrors the account's
  * sign-in email, so the form never sends one (contacts_link_guard).
  */
 export async function saveContact(
@@ -518,6 +539,7 @@ export async function saveContact(
             and(
               eq(contacts.id, contactId),
               setsEmail ? isNull(contacts.user_id) : undefined,
+              mayEdit(who),
               inArray(
                 contacts.id,
                 tx

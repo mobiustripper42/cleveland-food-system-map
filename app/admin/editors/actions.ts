@@ -19,8 +19,7 @@ export async function addEditor(
 ): Promise<EditorActionState> {
   const session = await getSession();
   if (!session) return { status: 'error', message: 'Sign in again.' };
-  // Checked before touching `user`, which only the owner role can write.
-  // The editors insert below is enforced again by RLS.
+  // The only gate: checked before creating a user or an editors row.
   if (!(await isEditor())) return { status: 'error', message: 'Not allowed.' };
 
   const email = normalizeEmail(formData.get('email'));
@@ -53,23 +52,24 @@ export async function removeEditor(
 ): Promise<EditorActionState> {
   const session = await getSession();
   if (!session) return { status: 'error', message: 'Sign in again.' };
+  if (!(await isEditor())) return { status: 'error', message: 'Not allowed.' };
 
   const userId = formData.get('user_id');
   if (typeof userId !== 'string' || !userId) {
     return { status: 'error', message: 'Invalid editor.' };
   }
+  // No removing yourself — so the last editor can never be removed.
   if (userId === session.user.id) {
     return { status: 'error', message: "You can't remove yourself." };
   }
 
-  // RLS decides: non-editors and self-removal match zero rows.
   const removed = await asUser(session.user.id, (tx) =>
     tx
       .delete(editors)
       .where(eq(editors.user_id, userId))
       .returning({ user_id: editors.user_id }),
   );
-  if (!removed.length) return { status: 'error', message: 'Not allowed.' };
+  if (!removed.length) return { status: 'error', message: 'Not an editor.' };
 
   refresh();
   return { status: 'done', message: 'Removed.' };

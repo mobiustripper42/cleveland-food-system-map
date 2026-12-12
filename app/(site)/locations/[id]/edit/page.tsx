@@ -66,7 +66,7 @@ function EditNav({ viewHref }: { viewHref?: string }) {
   );
 }
 
-// Editors, or owners of this location (RLS decides inside getLocationForEdit).
+// Editors, or owners of this location (checked inside getLocationForEdit).
 async function Gate({
   params,
   searchParams,

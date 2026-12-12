@@ -76,7 +76,8 @@ Lightweight admin UI for 2–5 authorized editors.
 ├── proxy.ts              # Next 16 proxy (formerly middleware) — default-deny, optimistic session-cookie check
 ├── scripts/
 │   ├── import-kml.ts     # KML import tool — permanent, not throwaway
-│   └── add-editor.ts     # Grant editor access by email
+│   ├── add-editor.ts     # Grant editor access by email
+│   └── mark-baseline.ts  # Record drizzle/*_baseline as applied on a pre-baseline DB (npm run db:mark-baseline)
 ├── CLAUDE.md
 ├── dev-decisions.md
 └── .env.example
@@ -90,7 +91,9 @@ Import alias: `@/*` → repo root (e.g. `@/components/map/map-view`, `@/lib/auth
 ## Database Schema
 
 Source of truth: `lib/db/schema.ts` (Drizzle). Migrations in `drizzle/` — `npm run db:generate`,
-`npm run db:migrate`. Functions/triggers/grants Drizzle can't express are custom migrations there.
+`npm run db:migrate`. `*_baseline` = the whole schema as of Dec 2026: generated tables + hand-written functions,
+triggers, profile FK, section seed. Later changes are normal migrations (custom SQL: `drizzle-kit generate --custom`).
+Pre-baseline history sits in `drizzle-archive/` (Supabase-only, never run).
 
 | Table                                                   | Purpose                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -102,32 +105,32 @@ Source of truth: `lib/db/schema.ts` (Drizzle). Migrations in `drizzle/` — `npm
 | `location_owners`                                       | locations ↔ BetterAuth `user` — non-editors who may edit that location's content (not status). Managed on `/locations/<id>/edit` (People) |
 | `site_sections`                                         | Editor HTML per page slot (`key` PK: `top`, `footer`). Public read; sanitized on save and render. No delete — empty hides           |
 | `editors`                                               | Allowlist of BetterAuth `user` ids — managed at `/admin/editors` or `npm run add-editor -- <email>`                                 |
-| `user`, `session`, `account`, `verification`, `passkey` | BetterAuth tables (`lib/db/auth-schema.ts`, camelCase TS keys). RLS on, no policies, no grants — server only                        |
+| `user`, `session`, `account`, `verification`, `passkey` | BetterAuth tables (`lib/db/auth-schema.ts`, camelCase TS keys). Server only — never reach a page or the client |
 
 - Primary keys are KSUIDs from `public.gen_ksuid()` (DB default)
 - `created_at/by`, `updated_at/by` are set by the `set_audit_fields` trigger; client values are ignored
 - Snake_case TS keys on app tables (types derive from them in `lib/types.ts`)
 - `*_by` and `editors.user_id` are `text` FKs to `user.id`. Supabase-era users were migrated with ids kept
 
-RLS (portable — no Supabase roles or `auth.uid()`):
+Authorization (app-enforced — no RLS, no DB roles; SiteGround can't `CREATE ROLE`):
 
-- Policies target role `app_user` and read `public.current_user_id()` (the `app.user_id` setting, set by `asUser()`)
-- Any `app_user`: `locations` where `status = 'published'`, and their schedules
-- Editors (row in `editors`): read all, insert/update everything; delete schedules/contacts/links
-- Owners (row in `location_owners`): read + update their own locations; see their own `location_owners` rows. Changing
-  `status` is editor-only — `locations_status_editor_only` trigger (RLS can't compare old/new), applies to `app_user` only
-- Contacts: editors all; the linked user reads/updates their own; owners read contacts on their locations and update one only
-  if it's unclaimed and every location it's on is theirs (`public.owns_all_contact_locations`, security definer). Owners
-  attach/detach `location_contacts` on their locations, set their listing (primary/role/public fields), and insert unclaimed contacts (`contacts_insert_owner` — no
-  RETURNING, it's invisible until linked; pre-fetch the id with `gen_ksuid()`). `contacts_link_guard` trigger: `app_user` can't set `user_id` or
-  change a claimed contact's email
-- Nobody can delete `locations` — archive instead
-- Editors read/insert/delete `editors` via security-definer `public.is_editor()` (a policy on `editors` can't
-  subquery itself). Delete excludes your own row, so the last editor can't be removed
-- Signed in ≠ editor: OAuth lets anyone create a user
-- `anon`/`authenticated` have no grants on `public` — Supabase's Data API is closed; the app never uses it
-- Migration history replays only on Supabase (early migrations reference `auth.users`). To move hosts,
-  `pg_dump` the `public` schema + recreate the `app_user` role instead of replaying
+- `DATABASE_URL` has full access. **Every write must be preceded by an app check**: `isEditor()` or
+  `canEditLocation(id)` (`lib/db/queries.ts`; `access()` in people-actions, `authorize()` in file-actions). There is
+  no database backstop — a missing check is an open write
+- Public: `locations` where `status = 'published'` + their schedules/files/shared contacts (queries filter themselves)
+- Editors (row in `editors`): everything; add/remove editors, but not themselves (so the last editor stays)
+- Owners (row in `location_owners`): read + edit their own locations' content, files, contact links and listings — not
+  `status` (the app drops it; `locations_status_editor_only` trigger rejects it too). They edit a contact's details only if
+  it's unclaimed and every location it's on is theirs (`ownsAllContactLocations` in queries.ts, `mayEdit` in people-actions)
+- Signed-in users: their own contact (`where user_id = them`) on `/account`
+- Nobody deletes `locations` — archive instead. Signed in ≠ editor: OAuth lets anyone create a user
+- Triggers key on `public.current_user_id()` (the `app.user_id` that `asUser()` sets): `set_audit_fields` records `*_by`;
+  `locations_status_editor_only` and `contacts_link_guard` (no setting `user_id` / changing a claimed email) apply only
+  inside `asUser`. Contact linking (`lib/db/contacts.ts`) therefore runs on plain `db`
+- New database (any Postgres 15+, no extensions or extra roles): `npm run db:migrate`. A database built before the
+  baseline: `npm run db:mark-baseline` once, then `db:migrate` (`*_converge_pre_baseline` drops its policies and RLS).
+  Moving data: `pg_dump --data-only --schema=public` → `pg_restore --data-only --disable-triggers` (keeps
+  `*_by`/timestamps; the baseline already seeds `site_sections` top/footer, so skip or truncate those rows)
 
 ---
 
@@ -233,11 +236,11 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   (`lib/db/queries.ts`) picks only the shared values in SQL — never select contact ids or unshared fields for the public.
   Roles/labels live in `lib/locations.ts` (`roleOptions`, `contactLabel`, `contactRank`). People actions and
   `/account` saves `updateTag(LOCATIONS_TAG)` since contacts now feed the public map
-- Read data via Drizzle on the server (`lib/db`), not supabase-js. `DATABASE_URL` bypasses RLS —
+- Read data via Drizzle on the server (`lib/db`), not supabase-js. `DATABASE_URL` has full access —
   public queries must filter `status = 'published'` and select no PII/audit columns themselves;
   contact queries must check editor membership (`getEditorContacts()`)
-- User-initiated writes go through `asUser(session.user.id, tx => …)` (`lib/db/index.ts`): runs as `app_user`
-  with `app.user_id` set, so RLS enforces editor membership and the audit trigger records `*_by`.
+- User-initiated writes go through `asUser(session.user.id, tx => …)` (`lib/db/index.ts`): sets `app.user_id`
+  so the audit trigger records `*_by` and the guard triggers apply. It does not authorize — check first.
   After writes that change the public map, `updateTag(LOCATIONS_TAG)`
 - Contact form (`components/contact-form.tsx`, action in `app/(site)/contact/`; per location on its page's Contact tab): mails the location's primary contact (`getContactRecipient`, private email
   included — mailer only, never rendered), else every verified editor (`getEditorEmails`). Sender is Reply-To. Spam:
@@ -331,7 +334,7 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 - [x] Location list view (#28) — made public at `/locations` (+ `/locations/[id]`, sitemap); admin can reuse its components with a status filter
 - [x] Add location form (#29) — `/locations/new`, editor-only "New location" button on `/locations` (old `/admin/locations/new` 308s)
 - [x] Edit location form (#30) — `/locations/[id]/edit`, Edit links on list tiles/rows + map panel; People section = contacts + owners (one row per person, joined on `contacts.user_id`)
-- [x] Archive / restore location (#31) — status filter on `/locations` for editors/owners (`getManagedLocations`, via RLS); status changes in the edit form
+- [x] Archive / restore location (#31) — status filter on `/locations` for editors/owners (`getManagedLocations`, via `getEditAccess`); status changes in the edit form
 - [x] Image upload (#32) — profile image on Cloudflare R2 (`location_files`, browser-scaled, presigned PUT)
 - [ ] R2 custom domain (e.g. files.clevelandfoodsystem.land) instead of the r2.dev URL — env change only
 - [ ] Form validation — client and Supabase (#33) — UX half done in the UX audit PR: field errors with icon +
@@ -346,7 +349,7 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 
 Runs on every PR via GitHub Actions. Posts review as a PR comment.
 Workflow file: `.github/workflows/code-review.yml`
-Focus: TypeScript correctness, security (no exposed keys), RLS policy gaps, mobile layout issues.
+Focus: TypeScript correctness, security (no exposed keys), missing `isEditor`/`canEditLocation` checks before writes, mobile layout issues.
 
 ### KML Import Validation Agent
 

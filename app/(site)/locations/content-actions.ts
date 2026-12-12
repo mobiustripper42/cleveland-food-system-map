@@ -62,7 +62,7 @@ export async function previewLocationContent(
   };
 }
 
-/** The location's library, as sanitizeContent needs it (RLS decides). */
+/** The location's library, as sanitizeContent needs it (caller checks access). */
 function libraryFiles(tx: Tx, locationId: string) {
   return tx
     .select({
@@ -109,7 +109,6 @@ export async function saveLocationContent(
   }
 
   try {
-    // RLS (editor or owner) decides both the read and the update.
     const updated = await asUser(session.user.id, async (tx) => {
       const files = await libraryFiles(tx, locationId);
       // URLs only to recognize the editor's PDF links; 'store' writes ids.

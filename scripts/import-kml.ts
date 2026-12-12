@@ -5,7 +5,7 @@
  *   npm run import-kml -- [--dry-run] [--verbose] [--file path/to/file.kml]
  *
  * Writes through Drizzle over DATABASE_URL (from .env.local). That connection
- * bypasses RLS, so this is trusted tooling only; created_by/updated_by stay null.
+ * has full access, so this is trusted tooling only; created_by/updated_by stay null.
  *
  * Idempotent: locations upsert on (name, lat, lng), contacts on email, links
  * are insert-or-ignore. The whole import runs in one transaction.

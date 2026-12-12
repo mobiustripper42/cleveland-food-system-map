@@ -35,7 +35,7 @@ const BAD_NAME: Err = {
   message: `Enter a name, up to ${NAME_MAX} characters.`,
 };
 
-/** Session + edit access (editor or owner). RLS checks again on write. */
+/** Session + edit access (editor or owner) — the only gate on file writes. */
 async function authorize(locationId: unknown): Promise<string | Err> {
   const session = await getSession();
   if (!session) return { status: 'error', message: 'Sign in again.' };
@@ -265,8 +265,7 @@ export async function finishUpload(
   let row;
   try {
     row = await asUser(auth, async (tx) => {
-      // Lock the location so concurrent uploads count one at a time. FOR
-      // UPDATE needs the update policy: editors or this location's owners.
+      // Lock the location so concurrent uploads count one at a time.
       const locked = await tx
         .select({ id: locations.id })
         .from(locations)
@@ -279,7 +278,6 @@ export async function finishUpload(
       );
       if (limit) throw new LimitError(limit);
 
-      // RLS: editors or this location's owners; anyone else raises 42501.
       const [inserted] = await tx
         .insert(locationFiles)
         .values({
