@@ -267,12 +267,12 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 
 Open items from the Dec 2026 review:
 
-- [ ] Owners can read/publish any contact's PII by email (`attachContact` links claimed contacts; owners can set `show_*`) (#TBD)
-- [ ] Rate-limit the contact form (token replayable 24h, no per-IP/recipient limit) (#TBD)
-- [ ] HTTP security headers in `next.config.ts` (frame-ancestors, nosniff, HSTS, Referrer/Permissions-Policy, report-only CSP) (#TBD)
-- [ ] Persistent BetterAuth rate limiting (`storage: 'database'`, stricter OTP send / sign-in rules) (#TBD)
-- [ ] Bound presigned upload size + global stray sweep (R2 signed content-length unverified) (#TBD)
-- [ ] Hygiene: pin `next`; `section` profile keeps arbitrary `<a target>` (#TBD)
+- [ ] Owners can read/publish any contact's PII by email (`attachContact` links claimed contacts; owners can set `show_*`) (#86)
+- [ ] Rate-limit the contact form (token replayable 24h, no per-IP/recipient limit) (#87)
+- [ ] HTTP security headers in `next.config.ts` (frame-ancestors, nosniff, HSTS, Referrer/Permissions-Policy, report-only CSP) (#88)
+- [ ] Persistent BetterAuth rate limiting (`storage: 'database'`, stricter OTP send / sign-in rules) (#89)
+- [ ] Bound presigned upload size + global stray sweep (R2 signed content-length unverified) (#90)
+- [ ] Hygiene: pin `next`; `section` profile keeps arbitrary `<a target>` (#91)
 
 ---
 
