@@ -32,6 +32,7 @@ import { formatAddress, parseOneLineAddress } from '../lib/address.ts';
 import { linkContactsToVerifiedUsers } from '../lib/db/contacts.ts';
 import { normalizePhone } from '../lib/phone.ts';
 import { geocodeAddress, outsideCleveland } from '../lib/geocode.ts';
+import { wardFor } from '../lib/wards.ts';
 
 // ---------------------------------------------------------------------------
 // Env
@@ -132,7 +133,7 @@ function classifyLabel(label: string): LineKind | null {
   if (/phone|number/.test(l)) return 'phone';
   if (l === 'website') return 'website';
   if (l === 'farm address') return 'address';
-  // Ward comes from ExtendedData; neighborhood is not stored.
+  // Ward is computed from the coordinates; neighborhood is not stored.
   if (l === 'ward' || l === 'neighborhood') return 'skip';
   return null;
 }
@@ -282,12 +283,9 @@ function parsePlacemark(
     };
 
   // --- Ward ---
-  let ward: number | null = null;
-  const rawWard = extendedData(placemark, 'Ward');
-  if (rawWard) {
-    ward = parseInt(rawWard, 10); // parseInt ignores trailing decimals
-    if (isNaN(ward)) ward = null;
-  }
+  // From the 2026 boundaries, not the KML's Ward field (old 17-ward map).
+  // Recomputed in writeRecords once a missing pin is geocoded.
+  const ward = wardFor(lat, lng);
 
   // --- Description ---
   const desc = parseDescription(descHtml);
@@ -315,12 +313,12 @@ function parsePlacemark(
     warnings.push(
       `"${name}": about text looks like it contains contact info (public!)`,
     );
-  if (ward !== null && (ward < 1 || ward > 17))
-    warnings.push(`"${name}": ward ${ward} out of range (1–17)`);
   if (lat !== null && lng !== null && outsideCleveland(lat, lng))
     warnings.push(
       `"${name}": coordinates (${lat}, ${lng}) outside Cleveland bounding box`,
     );
+  else if (lat !== null && lng !== null && ward === null)
+    warnings.push(`"${name}": coordinates outside Cleveland's wards`);
 
   return {
     record: {
@@ -443,7 +441,11 @@ async function writeRecords(
           (e: Error) => `geocoding failed (${e.message})`,
         );
         if (typeof coords === 'object' && coords) {
-          location = { ...location, ...coords };
+          location = {
+            ...location,
+            ...coords,
+            ward: wardFor(coords.lat, coords.lng),
+          };
           counts.geocoded++;
         } else {
           warnings.push(

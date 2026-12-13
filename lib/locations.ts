@@ -99,7 +99,6 @@ export const LOCATION_FIELDS = [
   'city',
   'state',
   'zip',
-  'ward',
   'website',
   'social_links',
 ] as const;
@@ -163,15 +162,6 @@ export function parseLocationForm(formData: FormData): ParseResult {
       'Enter both latitude and longitude, or neither.';
   }
 
-  const wardRaw = str('ward');
-  let ward: number | null = null;
-  if (wardRaw) {
-    ward = Number(wardRaw);
-    if (!Number.isInteger(ward) || ward < 1 || ward > 32767) {
-      errors.ward = 'Must be a whole number of 1 or more.';
-    }
-  }
-
   const website = optional('website');
   if (website && !errors.website) {
     let ok = false;
@@ -205,7 +195,6 @@ export function parseLocationForm(formData: FormData): ParseResult {
       city,
       state,
       zip,
-      ward,
       website,
       social_links,
     },
