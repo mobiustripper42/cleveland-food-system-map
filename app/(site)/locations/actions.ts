@@ -16,6 +16,7 @@ import {
 } from '@/lib/locations';
 import { sanitizeRichTextOrNull } from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
+import { wardFor } from '@/lib/wards';
 
 export type CreateLocationState =
   | { status: 'idle' }
@@ -95,10 +96,14 @@ export async function createLocation(
     social_links: cleanSocialLinks(parsed.values.social_links),
   };
   const geocoded = await fillCoordinates(values);
+  const ward = wardFor(values.lat, values.lng);
 
   try {
     const [row] = await asUser(session.user.id, (tx) =>
-      tx.insert(locations).values(values).returning({ id: locations.id }),
+      tx
+        .insert(locations)
+        .values({ ...values, ward })
+        .returning({ id: locations.id }),
     );
     const published = values.status === 'published';
     if (published) updateTag(LOCATIONS_TAG);
@@ -212,12 +217,14 @@ export async function updateLocation(
   const values: Omit<LocationInput, 'status'> & Partial<LocationInput> =
     (await isEditor()) ? { ...content, status } : content;
   const geocoded = await fillCoordinates(values);
+  // Derived, never typed: follows the (possibly just geocoded) coordinates.
+  const ward = wardFor(values.lat, values.lng);
 
   try {
     const updated = await asUser(session.user.id, (tx) =>
       tx
         .update(locations)
-        .set(values)
+        .set({ ...values, ward })
         .where(eq(locations.id, id))
         .returning({ id: locations.id }),
     );

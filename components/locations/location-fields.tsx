@@ -18,9 +18,12 @@ import {
   type FindCoordinatesResult,
 } from '@/app/(site)/locations/actions';
 
-export type LocationDefaults = Partial<{
-  [K in LocationField]: LocationInput[K] | null;
-}>;
+export type LocationDefaults = Partial<
+  { [K in LocationField]: LocationInput[K] | null } & {
+    /** Stored ward (edit form); derived from the coordinates on save. */
+    ward: number | null;
+  }
+>;
 
 /**
  * The location inputs (uncontrolled), shared by the create and edit forms.
@@ -240,16 +243,19 @@ export function LocationFields({
         </div>
       </fieldset>
 
-      <div className="flex flex-col gap-1 sm:w-32">
-        <Label htmlFor="loc-ward">Ward</Label>
-        <Input
-          {...field('ward')}
-          type="number"
-          inputMode="numeric"
-          min={1}
-          step={1}
-        />
-        {error('ward')}
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium">Ward</span>
+        <p className="text-sm">
+          {defaults.ward != null
+            ? `Ward ${defaults.ward}`
+            : defaults.lat != null
+              ? 'Outside Cleveland’s wards'
+              : 'None yet'}
+          <span className="text-muted-foreground">
+            {' '}
+            — set from the coordinates on save.
+          </span>
+        </p>
       </div>
 
       <div className="flex flex-col gap-1">

@@ -63,6 +63,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── address.ts        # street/city/state/zip helpers: formatAddress, parseOneLineAddress (client/server/scripts)
 │   ├── phone.ts          # normalizePhone — storage format for contact phones (client/server/scripts)
 │   ├── geocode.ts        # US Census geocoder (free, no key) + Cleveland bbox check — form lookup + import-kml
+│   ├── wards.ts          # wardAt/wardFor — council ward from lat/lng (point-in-polygon over wards-data.ts, generated, 2026 15-ward map; server/scripts only)
 │   ├── files.ts          # location file kinds, accepted types, size limits, names, R2 key prefix (client + server)
 │   ├── upload-client.ts  # browser upload: scale images, XHR PUT with progress, startUpload/finishUpload
 │   ├── r2.ts             # Cloudflare R2 (aws4fetch, server-only): presigned PUT, HEAD, list, delete, prefix sweep
@@ -77,6 +78,8 @@ Lightweight admin UI for 2–5 authorized editors.
 ├── scripts/
 │   ├── import-kml.ts     # KML import tool — permanent, not throwaway
 │   ├── add-editor.ts     # Grant editor access by email
+│   ├── fetch-wards.ts    # Regenerate lib/wards-data.ts from the city's ArcGIS ward layer (after redistricting)
+│   ├── backfill-wards.ts # Recompute every location's ward (npm run backfill-wards[:prod] [-- --dry-run])
 │   └── mark-baseline.ts  # Record drizzle/*_baseline as applied on a pre-baseline DB (npm run db:mark-baseline)
 ├── CLAUDE.md
 ├── dev-decisions.md
@@ -215,6 +218,9 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   The `location` profile tags each link with a platform icon class from its host (`link-icon-facebook|instagram|web`,
   glyphs as CSS masks in `globals.css`) — add platforms in `LINK_ICONS` + `PLATFORM_NAMES`. On render, `shortenLinkText` shows a bare-URL link as just its page name `social_links` uses `RichTextEditor` (Lexical); `/admin/sections` is still a raw-HTML textarea (to move to it)
 - Address is stored split (`street`, `city`, `state`, `zip`); public queries join it into one `address` string with `formatAddress`
+- Ward is derived, never typed: `wardFor(lat, lng)` (`lib/wards.ts`) on every create/update and in import-kml; null without
+  coordinates or outside the city. The KML's own Ward values are the old 17-ward map and are ignored. After a redistricting:
+  `node scripts/fetch-wards.ts`, then `npm run backfill-wards` and `backfill-wards:prod`
 - Geocoding: `lib/geocode.ts` (Census, US only, misses bare place names). Admin form looks it up on demand and on save when coordinates are blank — editor-gated so we're not an open geocoding proxy
 - Files live in Cloudflare R2 bucket `food-system-map`, one library per location (`location_files`): images and PDFs,
   each with a friendly `name`. Content links to a file by id — so far only `locations.profile_file_id` (the hero image);
@@ -359,7 +365,7 @@ Focus: TypeScript correctness, security (no exposed keys), missing `isEditor`/`c
 
 Runs as part of `scripts/import-kml.ts` before any upsert.
 Reports: duplicate names, missing coordinates, malformed email/phone, unknown categories.
-Critical errors (unrecognized category) skip that record. Warnings (missing coords, no contact, out-of-range ward, outside bounding box) are logged but never block the import.
+Critical errors (unrecognized category) skip that record. Warnings (missing coords, no contact, outside bounding box or the city's wards) are logged but never block the import.
 
 ---
 

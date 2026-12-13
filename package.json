@@ -11,6 +11,8 @@
     "db:migrate:prod": "node --env-file=.env.prod.local node_modules/drizzle-kit/bin.cjs migrate",
     "import-kml": "node scripts/import-kml.ts",
     "add-editor": "node scripts/add-editor.ts",
+    "backfill-wards": "node scripts/backfill-wards.ts",
+    "backfill-wards:prod": "node --env-file=.env.prod.local scripts/backfill-wards.ts",
     "db:mark-baseline": "node scripts/mark-baseline.ts"
   },
   "dependencies": {
