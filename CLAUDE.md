@@ -23,11 +23,11 @@ Lightweight admin UI for 2–5 authorized editors.
 | Frontend | Next.js 16 (App Router, Turbopack) + React 19 + TypeScript                                 |
 | Styling  | Tailwind + shadcn/ui (from starter); existing map components use inline styles             |
 | Map      | react-leaflet + OpenStreetMap (client-only via `next/dynamic`, `ssr: false`)               |
-| Backend  | Postgres (hosted on Supabase) via Drizzle; photos in a public bucket                       |
+| Backend  | Postgres (dev Supabase, prod SiteGround) via Drizzle; photos in a public R2 bucket         |
 | Auth     | BetterAuth (Drizzle adapter, in-process) — email code, passkey, password, Google, Facebook |
 | Email    | Resend (`resend` SDK in `lib/email.ts`) — sign-in, verification, and reset codes           |
-| Hosting  | Vercel                                                                                     |
-| DNS      | Namecheap → Cloudflare → Vercel                                                            |
+| Hosting  | SiteGround                                                                                     |
+| DNS      | Namecheap                                                       |
 
 ---
 
@@ -100,7 +100,7 @@ Pre-baseline history sits in `drizzle-archive/` (Supabase-only, never run).
 
 | Table                                                   | Purpose                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `social_links`, `about`, `history` = rich text (sanitized HTML) |
+| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `established` = partial ISO date text (`1998` / `1998-05` / `1998-05-04`; `isEstablishedDate`, `formatEstablished`), shown only on the detail page. `social_links`, `about`, `history` = rich text (sanitized HTML) |
 | `market_schedules`                                      | Weekday + open/close time + optional season dates, per location                                                                     |
 | `contacts`                                              | Manager name/phone/email — PII. Optional `user_id` (unique) = that user's profile; see Auth → Contacts ↔ users                   |
 | `location_contacts`                                     | locations ↔ contacts (many-to-many) + the listing: `is_primary` (one per location, shown on the map), `role` (garden roles; null elsewhere), `public_name`, `show_name/email/phone` (all off by default) |
@@ -272,84 +272,13 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 
 ## Completed Phases
 
-### Phase 0 — Pre-Development
-
-- [x] dev-decisions.md committed to repo
-- [x] CLAUDE.md committed to repo
-- [x] GitHub Project board created
-- [x] All issues created via setup script
-- [x] Supabase project created
-- [x] Vercel project created, linked to repo
-
-### Phase 1 — Scaffold
-
-- [x] Vite + React + TypeScript scaffold initialized
-- [x] react-leaflet, react-router-dom, @supabase/supabase-js installed
-- [x] .env.example committed
-- [x] Repo structure in place per CLAUDE.md
-
-### Phase 2 — Data & Infrastructure
-
-- [x] `locations` table created with schema above
-- [x] Unique constraint on `(name, lat, lng)`
-- [x] `lat` and `lng` are nullable — markets missing coordinates imported with null
-- [x] RLS policies in place (anon select archived=false, authenticated select all, authenticated write)
-- [x] Storage bucket `location-images` created — 5MB limit, jpeg/png/webp only
-- [x] KML import script at `scripts/import-kml.ts` — run with `npm run import-kml`
-- [x] 105 records imported from KML
-
-### Phase 3 — Public Map UI
-
-- [x] `src/lib/supabase.ts` — typed Supabase client
-- [x] `src/lib/types.ts` — shared TypeScript types from DB schema
-- [x] `src/pages/MapPage.tsx` — public map with react-leaflet
-- [x] Category-colored pins (green/red/purple per design rules)
-- [x] Click-to-open location detail panel (mobile sheet, desktop sidebar overlay)
-- [x] Filter by category with counts
-- [x] Client-side text search (name + notes, debounced 200ms)
-- [x] Locations with null lat/lng excluded from map, no error thrown
-- [x] Accessibility pass — ARIA labels, keyboard nav, focus management, WCAG AA contrast
-- [x] Mobile zoom buttons fixed (custom `<button>` control, no `<a href="#">`)
-- [x] Mobile keyboard/viewport fix (`100dvh`)
-- [ ] Custom pin icons — #50 (deferred, needs design reference)
-- [ ] Collapsible search/filter strip — #45 (deferred)
-- [ ] Desktop sidebar pushes map — #48 (deferred)
-
----
 
 ## Current Phase
 
-**Vite → Next.js migration (in progress, branch `getabetterpic/map-in-nextjs`)**
-
-- [x] Next.js + Supabase starter scaffolded (`create-next-app`), Prettier added
-- [x] Public map ported to `app/map/page.tsx` (`MapView` loaded with `ssr: false`)
-- [x] `leaflet`, `react-leaflet`, `@types/leaflet` re-added
-- [x] `src/lib/supabase.ts` switched to `@supabase/ssr` + `NEXT_PUBLIC_*` env vars
-- [x] `useIsDesktop` made SSR-safe (defaults to mobile, resolves after mount)
-- [x] Vite leftovers removed (entry files, configs, template CSS/assets, `src/pages-src/`)
-- [x] `import-kml` restored on the Drizzle schema — `npm run import-kml` (Node runs the .ts directly; needs `DATABASE_URL`)
-- [x] Map is the home page `/` (`app/(site)/`); `/map` → `/` (308 in `next.config.ts`)
-- [x] `site_sections` table + `/admin/sections` editor — top and footer HTML above/below the map
-- [x] Starter leftovers removed (Supabase OG image, next-themes/dark mode, unused shadcn components); metadataBase → production URL
-- [x] Replace starter auth with BetterAuth (folds into #26/#27)
-- [x] Map reads via Drizzle in a server component; `src/lib/supabase.ts` + `useLocations` removed
-- [x] `/map` layout with nav + auth button; `/map` public in proxy allowlist
-- [x] `src/` folded into `components/map/`, `hooks/`, `lib/`
-- [ ] Update Vercel project framework preset + env vars
-
 **Phase 4 — Admin UI** (paused until migration lands)
 
-- [x] Auth flow — email code (default), passkey, password, Google, Facebook (#26) — BetterAuth
-- [x] Protected route — redirect unauthenticated to /login (#27)
-- [x] Location list view (#28) — made public at `/locations` (+ `/locations/[id]`, sitemap); admin can reuse its components with a status filter
-- [x] Add location form (#29) — `/locations/new`, editor-only "New location" button on `/locations` (old `/admin/locations/new` 308s)
-- [x] Edit location form (#30) — `/locations/[id]/edit`, Edit links on list tiles/rows + map panel; People section = contacts + owners (one row per person, joined on `contacts.user_id`)
-- [x] Archive / restore location (#31) — status filter on `/locations` for editors/owners (`getManagedLocations`, via `getEditAccess`); status changes in the edit form
-- [x] Image upload (#32) — profile image on Cloudflare R2 (`location_files`, browser-scaled, presigned PUT)
 - [ ] R2 custom domain (e.g. files.clevelandfoodsystem.land) instead of the r2.dev URL — env change only
-- [ ] Form validation — client and Supabase (#33) — UX half done in the UX audit PR: field errors with icon +
   `aria-invalid`/`aria-describedby`, focus first invalid field, input kept on error, unsaved-changes guard
-- [ ] Mobile-first admin layout (#34)
 
 ---
 
