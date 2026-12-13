@@ -9,6 +9,7 @@ import { StreamedContactForm } from '@/components/contact-form';
 import LocationDetails, {
   ContactList,
   ContentBody,
+  detailClasses,
 } from '@/components/locations/location-details';
 import { LocationTabs } from '@/components/locations/location-tabs';
 import { getContactFormProps } from '@/lib/contact-token';
@@ -19,8 +20,10 @@ import {
   getLocationContent,
   getPublishedLocations,
 } from '@/lib/db/queries';
+import { formatEstablished } from '@/lib/format';
 import { CATEGORY_LABELS } from '@/lib/locations';
 import { extractLinks } from '@/lib/rich-text';
+import { cn } from '@/lib/utils';
 
 type Params = Promise<{ id: string }>;
 
@@ -77,6 +80,7 @@ export default async function LocationPage({ params }: { params: Params }) {
     description: location.about_text || undefined,
     address: location.address ?? undefined,
     url: location.website ?? undefined,
+    foundingDate: location.established ?? undefined,
     sameAs: sameAs.length ? sameAs : undefined,
     image: location.image_url ?? undefined,
     geo:
@@ -125,6 +129,13 @@ export default async function LocationPage({ params }: { params: Params }) {
       <LocationDetails
         location={location}
         heading="h1"
+        meta={
+          location.established && (
+            <p className={cn(detailClasses.field, 'italic')}>
+              Est. {formatEstablished(location.established)}
+            </p>
+          )
+        }
         sendMessage={false}
         bodyClassName="px-4 pb-4 pt-3"
       />

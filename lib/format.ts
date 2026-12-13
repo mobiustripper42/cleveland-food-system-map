@@ -22,6 +22,18 @@ export function formatDate(d: string): string {
   });
 }
 
+/** '1998' → '1998', '1998-05' → 'May 1998', '1998-05-04' → 'May 4, 1998'. */
+export function formatEstablished(v: string): string {
+  const parts = v.split('-');
+  const [y, m = '01', d = '01'] = parts;
+  return new Date(`${y}-${m}-${d}T00:00:00Z`).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: parts.length > 1 ? 'long' : undefined,
+    day: parts.length > 2 ? 'numeric' : undefined,
+    timeZone: 'UTC',
+  });
+}
+
 /** 'Sat 8 AM–12 PM (Jun 7 – Oct 25) · notes' */
 export function formatSchedule(s: MarketSchedule): string {
   const hours = `${DAYS[s.day_of_week]} ${formatTime(s.opens_at)}–${formatTime(s.closes_at)}`;

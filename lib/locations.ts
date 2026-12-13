@@ -92,6 +92,7 @@ export const STATUSES: LocationStatus[] = ['published', 'draft', 'archived'];
 export const LOCATION_FIELDS = [
   'name',
   'category',
+  'established',
   'status',
   'lat',
   'lng',
@@ -122,6 +123,23 @@ export type ParseResult =
 const isKey = <T extends string>(map: Record<T, string>, v: string): v is T =>
   Object.hasOwn(map, v);
 
+const ESTABLISHED_PATTERN = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
+
+/** '1998', '1998-05' or '1998-05-04': a real date, 1800 to today. */
+export function isEstablishedDate(v: string): boolean {
+  const m = ESTABLISHED_PATTERN.exec(v);
+  if (!m) return false;
+  const [y, mo = 1, d = 1] = m.slice(1).filter(Boolean).map(Number);
+  const date = new Date(Date.UTC(y, mo - 1, d));
+  return (
+    y >= 1800 &&
+    date.getUTCFullYear() === y &&
+    date.getUTCMonth() === mo - 1 &&
+    date.getUTCDate() === d &&
+    date.getTime() <= Date.now()
+  );
+}
+
 export function parseLocationForm(formData: FormData): ParseResult {
   const errors: Partial<Record<LocationField, string>> = {};
   const str = (f: LocationField) => {
@@ -151,6 +169,11 @@ export function parseLocationForm(formData: FormData): ParseResult {
 
   const category = str('category');
   if (!isKey(CATEGORY_LABELS, category)) errors.category = 'Pick a category.';
+
+  const established = str('established') || null;
+  if (established && !isEstablishedDate(established)) {
+    errors.established = 'Use YYYY, YYYY-MM or YYYY-MM-DD (not in the future).';
+  }
 
   const status = str('status') || 'draft';
   if (!isKey(STATUS_LABELS, status)) errors.status = 'Pick a status.';
@@ -188,6 +211,7 @@ export function parseLocationForm(formData: FormData): ParseResult {
     values: {
       name: name!,
       category: category as Category,
+      established,
       status: status as LocationStatus,
       lat,
       lng,

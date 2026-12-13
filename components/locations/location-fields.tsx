@@ -6,6 +6,7 @@ import { fieldClass, Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FieldError } from '@/components/ui/field-error';
 import { RichTextEditor } from '@/components/ui/rich-text-editor';
+import { cn } from '@/lib/utils';
 import {
   CATEGORY_LABELS,
   LOCATION_LIMITS,
@@ -116,6 +117,26 @@ export function LocationFields({
             ))}
           </select>
           {error('category')}
+        </div>
+        <div className="flex flex-1 flex-col gap-1">
+          <Label htmlFor="loc-established">Established</Label>
+          <Input
+            {...field('established')}
+            aria-describedby={cn(
+              'loc-established-help',
+              errors.established && 'loc-established-error',
+            )}
+            placeholder="e.g. 1998 or 1998-05"
+            maxLength={10}
+            autoComplete="off"
+          />
+          <p
+            id="loc-established-help"
+            className="text-sm text-muted-foreground"
+          >
+            Year, month, or full date (YYYY-MM-DD).
+          </p>
+          {error('established')}
         </div>
         {showStatus && (
           <div className="flex flex-1 flex-col gap-1">

@@ -1,0 +1,2 @@
+ALTER TABLE "locations" ADD COLUMN "established" text;--> statement-breakpoint
+ALTER TABLE "locations" ADD CONSTRAINT "locations_established_format" CHECK ("established" ~ '^[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$');

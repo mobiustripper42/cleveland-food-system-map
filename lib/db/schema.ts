@@ -95,6 +95,8 @@ export const locations = pgTable(
     id: ksuidPk(),
     name: text('name').notNull(),
     category: locationCategory('category').notNull(),
+    // Partial ISO date: '1998', '1998-05' or '1998-05-04' (sorts as text).
+    established: text('established'),
     status: locationStatus('status').notNull().default('draft'),
     lat: numeric('lat', { precision: 10, scale: 7, mode: 'number' }),
     lng: numeric('lng', { precision: 10, scale: 7, mode: 'number' }),
@@ -131,6 +133,10 @@ export const locations = pgTable(
     check(
       'locations_lat_lng_paired',
       sql`(${t.lat} is null) = (${t.lng} is null)`,
+    ),
+    check(
+      'locations_established_format',
+      sql`${t.established} ~ '^[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$'`,
     ),
     check('locations_ward_positive', sql`${t.ward} > 0`),
     check('locations_state_format', sql`${t.state} ~ '^[A-Z]{2}$'`),
