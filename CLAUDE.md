@@ -73,6 +73,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── email.ts          # Resend sender (one-time codes, contact form)
 │   ├── contact.ts        # CONTACT_LIMITS, contactHref (client + server)
 │   ├── contact-token.ts  # contact-form timing token (HMAC on BETTER_AUTH_SECRET; <3s or >24h = bot); getContactFormProps() = token + session defaults, per request
+│   ├── json-ld.ts        # jsonLdHtml — the only safe way to inline JSON in a <script>
 │   └── utils.ts
 ├── proxy.ts              # Next 16 proxy (formerly middleware) — default-deny, optimistic session-cookie check
 ├── scripts/
@@ -256,6 +257,22 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   included — mailer only, never rendered), else every verified editor (`getEditorEmails`). Sender is Reply-To. Spam:
   honeypot `website` field + timing token; trapped submits get a fake "sent"
 - Unauthenticated access: `proxy.ts` is default-deny; public routes are allowlisted there
+
+---
+
+## Security
+
+- Inline JSON in a `<script>` (JSON-LD) goes through `jsonLdHtml` (`lib/json-ld.ts`), never raw `JSON.stringify`.
+  Owners write `name`/About, so a raw `</script>` there is stored XSS that runs as any editor who views the page
+
+Open items from the Dec 2026 review:
+
+- [ ] Owners can read/publish any contact's PII by email (`attachContact` links claimed contacts; owners can set `show_*`) (#TBD)
+- [ ] Rate-limit the contact form (token replayable 24h, no per-IP/recipient limit) (#TBD)
+- [ ] HTTP security headers in `next.config.ts` (frame-ancestors, nosniff, HSTS, Referrer/Permissions-Policy, report-only CSP) (#TBD)
+- [ ] Persistent BetterAuth rate limiting (`storage: 'database'`, stricter OTP send / sign-in rules) (#TBD)
+- [ ] Bound presigned upload size + global stray sweep (R2 signed content-length unverified) (#TBD)
+- [ ] Hygiene: pin `next`; `section` profile keeps arbitrary `<a target>` (#TBD)
 
 ---
 

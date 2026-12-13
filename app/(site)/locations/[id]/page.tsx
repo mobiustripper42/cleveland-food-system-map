@@ -23,6 +23,7 @@ import {
 import { formatEstablished } from '@/lib/format';
 import { CATEGORY_LABELS } from '@/lib/locations';
 import { extractLinks } from '@/lib/rich-text';
+import { jsonLdHtml } from '@/lib/json-ld';
 import { cn } from '@/lib/utils';
 
 type Params = Promise<{ id: string }>;
@@ -97,10 +98,7 @@ export default async function LocationPage({ params }: { params: Params }) {
     <article className="mx-auto w-full max-w-2xl">
       <script
         type="application/ld+json"
-        // `<` escaped so About text can't close the script tag.
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(jsonLd).replace(/</g, '\u003c'),
-        }}
+        dangerouslySetInnerHTML={{ __html: jsonLdHtml(jsonLd) }}
       />
       {/* Same row as the edit page's (All locations · View page). */}
       <nav
