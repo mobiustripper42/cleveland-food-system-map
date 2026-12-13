@@ -131,6 +131,10 @@ Authorization (app-enforced — no RLS, no DB roles; SiteGround can't `CREATE RO
   baseline: `npm run db:mark-baseline` once, then `db:migrate` (`*_converge_pre_baseline` drops its policies and RLS).
   Moving data: `pg_dump --data-only --schema=public` → `pg_restore --data-only --disable-triggers` (keeps
   `*_by`/timestamps; the baseline already seeds `site_sections` top/footer, so skip or truncate those rows)
+- Databases: dev = Supabase (`.env.local`), prod = SiteGround (`.env.prod.local`, just its `DATABASE_URL`; your IP
+  must be allowlisted in SiteGround for remote Postgres). Nothing migrates prod automatically — per release:
+  `npm run db:migrate` (dev) → `npm run db:migrate:prod` → merge. Additive changes go before the deploy; drops/renames
+  the live code still uses go after it (or split across two releases). Never migrate in the Vercel build — previews would hit prod
 
 ---
 
@@ -144,7 +148,7 @@ See `.env.example`: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GO
 `FILE_MAX_UPLOAD_MB` (10) — read server-side in `lib/file-limits.ts`, passed to the edit UI as props.
 No `NEXT_PUBLIC_*` vars — nothing client-side needs config.
 
-`.env.local` is gitignored. `.env.example` is committed with empty values.
+`.env.local` and `.env.prod.local` (prod `DATABASE_URL`, for `db:migrate:prod` only) are gitignored. `.env.example` is committed with empty values.
 
 ---
 

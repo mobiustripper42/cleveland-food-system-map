@@ -11,8 +11,7 @@ export default defineConfig({
   dialect: 'postgresql',
   schema: './lib/db/schema.ts',
   out: './drizzle',
-  // Only diff public (hosts like Supabase add their own schemas). Roles
-  // (app_user) are created in the baseline migration, not managed by Drizzle.
+  // Only diff public (hosts like Supabase add their own schemas).
   schemaFilter: ['public'],
   dbCredentials: { url: process.env.DATABASE_URL! },
 });

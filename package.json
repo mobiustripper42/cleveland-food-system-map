@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:migrate:prod": "node --env-file=.env.prod.local node_modules/drizzle-kit/bin.cjs migrate",
     "import-kml": "node scripts/import-kml.ts",
     "add-editor": "node scripts/add-editor.ts",
     "db:mark-baseline": "node scripts/mark-baseline.ts"
