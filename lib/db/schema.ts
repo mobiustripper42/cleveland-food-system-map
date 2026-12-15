@@ -6,7 +6,7 @@
  *
  * No RLS: the app connects with full access and authorizes in code (isEditor /
  * canEditLocation in queries.ts, before every write). Triggers in the database
- * still record who wrote and guard status and contact linking.
+ * still record who wrote and guard status, sprout and contact linking.
  *
  * Generate migrations with `npm run db:generate`. Functions, triggers, and
  * the composite FK that Drizzle can't express are hand-written in
@@ -86,9 +86,10 @@ export const locationStatus = pgEnum('location_status', [
   'archived',
 ]);
 
-// Editors edit all; owners (location_owners) edit their own, but status is
-// editor-only — the app checks, and the locations_status_editor_only trigger
-// rejects a status change inside asUser() from a non-editor. Never deleted.
+// Editors edit all; owners (location_owners) edit their own, but status and
+// sprout are editor-only — the app checks, and the locations_status_editor_only
+// and locations_sprout_editor_only triggers reject a change inside asUser()
+// from a non-editor. Never deleted.
 export const locations = pgTable(
   'locations',
   {
@@ -98,6 +99,9 @@ export const locations = pgTable(
     // Partial ISO date: '1998', '1998-05' or '1998-05-04' (sorts as text).
     established: text('established'),
     status: locationStatus('status').notNull().default('draft'),
+    // In the Sprout program. Gardens only (check below); editor-only. A
+    // non-editor may only clear it by moving the location out of `garden`.
+    sprout: boolean('sprout').notNull().default(false),
     lat: numeric('lat', { precision: 10, scale: 7, mode: 'number' }),
     lng: numeric('lng', { precision: 10, scale: 7, mode: 'number' }),
     // Split address; formatAddress() (lib/address.ts) joins it for display.
@@ -137,6 +141,10 @@ export const locations = pgTable(
     check(
       'locations_established_format',
       sql`${t.established} ~ '^[0-9]{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12][0-9]|3[01]))?)?$'`,
+    ),
+    check(
+      'locations_sprout_garden_only',
+      sql`not ${t.sprout} or ${t.category} = 'garden'`,
     ),
     check('locations_ward_positive', sql`${t.ward} > 0`),
     check('locations_state_format', sql`${t.state} ~ '^[A-Z]{2}$'`),

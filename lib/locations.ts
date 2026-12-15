@@ -35,6 +35,9 @@ export const CATEGORY_ON_COLORS: Record<Category, string> = {
   market: '#ffffff',
 };
 
+/** Editor-only flag on community gardens (`locations.sprout`). */
+export const SPROUT_LABEL = 'Sprout program';
+
 export const CATEGORIES = Object.keys(CATEGORY_LABELS) as Category[];
 
 export type ContactRole = (typeof contactRole.enumValues)[number];
@@ -94,6 +97,7 @@ export const LOCATION_FIELDS = [
   'category',
   'established',
   'status',
+  'sprout',
   'lat',
   'lng',
   'street',
@@ -178,6 +182,9 @@ export function parseLocationForm(formData: FormData): ParseResult {
   const status = str('status') || 'draft';
   if (!isKey(STATUS_LABELS, status)) errors.status = 'Pick a status.';
 
+  // Gardens only (locations_sprout_garden_only): dropped for other categories.
+  const sprout = formData.get('sprout') === 'on' && category === 'garden';
+
   const lat = coord('lat', 90);
   const lng = coord('lng', 180);
   if (!errors.lat && !errors.lng && (lat === null) !== (lng === null)) {
@@ -213,6 +220,7 @@ export function parseLocationForm(formData: FormData): ParseResult {
       category: category as Category,
       established,
       status: status as LocationStatus,
+      sprout,
       lat,
       lng,
       street,

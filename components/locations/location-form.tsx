@@ -72,7 +72,7 @@ export function LocationForm() {
         key={formKey}
         defaults={NEW_DEFAULTS}
         errors={errors}
-        showStatus
+        editor
         onRichChange={() => setStale(true)}
       />
       <div className="flex flex-wrap items-center gap-3">
