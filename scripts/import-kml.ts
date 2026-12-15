@@ -462,6 +462,8 @@ async function writeRecords(
           target: [locations.name, locations.lat, locations.lng],
           set: {
             category: sql`excluded.category`,
+            // Gardens only: kept unless the KML moves it out of `garden`.
+            sprout: sql`${locations.sprout} and excluded.category = 'garden'`,
             street: sql`excluded.street`,
             city: sql`excluded.city`,
             state: sql`excluded.state`,

@@ -101,7 +101,7 @@ Pre-baseline history sits in `drizzle-archive/` (Supabase-only, never run).
 
 | Table                                                   | Purpose                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `established` = partial ISO date text (`1998` / `1998-05` / `1998-05-04`; `isEstablishedDate`, `formatEstablished`), shown only on the detail page. `social_links`, `about`, `history` = rich text (sanitized HTML) |
+| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `established` = partial ISO date text (`1998` / `1998-05` / `1998-05-04`; `isEstablishedDate`, `formatEstablished`), shown only on the detail page. `sprout` = in the Sprout program: gardens only (check), editor-only (`locations_sprout_editor_only` trigger), shown as `SproutBadge`. `social_links`, `about`, `history` = rich text (sanitized HTML) |
 | `market_schedules`                                      | Weekday + open/close time + optional season dates, per location                                                                     |
 | `contacts`                                              | Manager name/phone/email — PII. Optional `user_id` (unique) = that user's profile; see Auth → Contacts ↔ users                   |
 | `location_contacts`                                     | locations ↔ contacts (many-to-many) + the listing: `is_primary` (one per location, shown on the map), `role` (garden roles; null elsewhere), `public_name`, `show_name/email/phone` (all off by default) |
@@ -124,7 +124,8 @@ Authorization (app-enforced — no RLS, no DB roles; SiteGround can't `CREATE RO
 - Public: `locations` where `status = 'published'` + their schedules/files/shared contacts (queries filter themselves)
 - Editors (row in `editors`): everything; add/remove editors, but not themselves (so the last editor stays)
 - Owners (row in `location_owners`): read + edit their own locations' content, files, contact links and listings — not
-  `status` (the app drops it; `locations_status_editor_only` trigger rejects it too). They edit a contact's details only if
+  `status` or `sprout` (the app drops them; the `locations_status_editor_only` / `locations_sprout_editor_only` triggers
+  reject them too — an owner may only clear `sprout` by moving the location out of `garden`). They edit a contact's details only if
   it's unclaimed and every location it's on is theirs (`ownsAllContactLocations` in queries.ts, `mayEdit` in people-actions)
 - Signed-in users: their own contact (`where user_id = them`) on `/account`
 - Nobody deletes `locations` — archive instead. Signed in ≠ editor: OAuth lets anyone create a user

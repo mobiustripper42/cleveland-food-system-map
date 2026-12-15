@@ -104,7 +104,7 @@ export function LocationEditForm({
         key={JSON.stringify(location)}
         defaults={location}
         errors={errors}
-        showStatus={editor}
+        editor={editor}
         locationId={location.id}
         onRichChange={() => setDirty(true)}
       />

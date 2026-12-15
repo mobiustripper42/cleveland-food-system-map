@@ -12,6 +12,7 @@ import {
   LOCATION_LIMITS,
   type LocationField,
   type LocationInput,
+  SPROUT_LABEL,
   STATUS_LABELS,
 } from '@/lib/locations';
 import {
@@ -28,25 +29,28 @@ export type LocationDefaults = Partial<
 
 /**
  * The location inputs (uncontrolled), shared by the create and edit forms.
- * Remount (change `key`) to reset them. `locationId` lets an owner use the
+ * Remount (change `key`) to reset them. `editor` adds the editor-only
+ * fields (status, Sprout). `locationId` lets an owner use the
  * address lookup for their own location. `onRichChange` reports edits in
  * the rich-text field, which the form's own onChange doesn't see.
  */
 export function LocationFields({
   defaults = {},
   errors,
-  showStatus,
+  editor,
   locationId,
   onRichChange,
 }: {
   defaults?: LocationDefaults;
   errors: Partial<Record<LocationField, string>>;
-  showStatus: boolean;
+  editor: boolean;
   locationId?: string;
   onRichChange?: () => void;
 }) {
   const [lookup, setLookup] = useState<FindCoordinatesResult | null>(null);
   const [looking, startLookup] = useTransition();
+  // Sprout applies to gardens only: follow the (uncontrolled) category select.
+  const [category, setCategory] = useState<string>(defaults.category ?? '');
   function lookUp(e: React.MouseEvent<HTMLButtonElement>) {
     const form = e.currentTarget.form!;
     const data = new FormData(form);
@@ -104,6 +108,7 @@ export function LocationFields({
           <select
             {...field('category')}
             defaultValue={defaults.category ?? ''}
+            onChange={(e) => setCategory(e.target.value)}
             required
             className={fieldClass}
           >
@@ -138,7 +143,7 @@ export function LocationFields({
           </p>
           {error('established')}
         </div>
-        {showStatus && (
+        {editor && (
           <div className="flex flex-1 flex-col gap-1">
             <Label htmlFor="loc-status">Status</Label>
             <select
@@ -156,6 +161,26 @@ export function LocationFields({
           </div>
         )}
       </div>
+
+      {editor && category === 'garden' && (
+        <div className="flex flex-col gap-1">
+          <div className="flex min-h-11 items-center gap-3">
+            <input
+              id="loc-sprout"
+              name="sprout"
+              type="checkbox"
+              defaultChecked={!!defaults.sprout}
+              aria-describedby="loc-sprout-help"
+              className="size-5 accent-brand"
+            />
+            <Label htmlFor="loc-sprout">{SPROUT_LABEL}</Label>
+          </div>
+          <p id="loc-sprout-help" className="text-sm text-muted-foreground">
+            This garden is in the Sprout program. Shown on its public page.
+            Only editors can change it.
+          </p>
+        </div>
+      )}
 
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-1 text-sm font-medium">Address</legend>

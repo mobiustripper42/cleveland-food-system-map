@@ -206,16 +206,21 @@ export async function updateLocation(
     };
   }
 
-  // Owners get no status field (it would parse as the 'draft' default), so
-  // leave status alone for them. The locations_status_editor_only trigger
-  // rejects a change regardless.
-  const { status, ...parsedContent } = parsed.values;
+  // Owners get no status or sprout field (they'd parse as defaults), so
+  // leave both alone for them — except sprout is cleared when the location
+  // leaves `garden` (gardens only). The *_editor_only triggers reject any
+  // other change regardless.
+  const { status, sprout, ...parsedContent } = parsed.values;
   const content = {
     ...parsedContent,
     social_links: cleanSocialLinks(parsedContent.social_links),
   };
-  const values: Omit<LocationInput, 'status'> & Partial<LocationInput> =
-    (await isEditor()) ? { ...content, status } : content;
+  const values: Omit<LocationInput, 'status' | 'sprout'> &
+    Partial<LocationInput> = (await isEditor())
+    ? { ...content, status, sprout }
+    : content.category === 'garden'
+      ? content
+      : { ...content, sprout: false };
   const geocoded = await fillCoordinates(values);
   // Derived, never typed: follows the (possibly just geocoded) coordinates.
   const ward = wardFor(values.lat, values.lng);

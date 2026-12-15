@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CategoryIcon } from '@/components/locations/category-icon';
 import { ContactCard } from '@/components/locations/contact-card';
+import { SproutBadge } from '@/components/locations/sprout-badge';
 import { contactHref } from '@/lib/contact';
 import { directionsUrl, formatSchedule } from '@/lib/format';
 import {
@@ -107,16 +108,19 @@ export default function LocationDetails({
       )}
 
       <div className={cn('px-4 pb-5 pt-3.5', bodyClassName)}>
-        <span
-          className="mb-2 inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs font-semibold uppercase tracking-wide"
-          style={{
-            backgroundColor: CATEGORY_COLORS[location.category],
-            color: CATEGORY_ON_COLORS[location.category],
-          }}
-        >
-          <CategoryIcon category={location.category} className="size-3.5" />
-          {CATEGORY_LABELS[location.category]}
-        </span>
+        <div className="mb-2 flex flex-wrap items-center gap-2 pr-12">
+          <span
+            className="inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs font-semibold uppercase tracking-wide"
+            style={{
+              backgroundColor: CATEGORY_COLORS[location.category],
+              color: CATEGORY_ON_COLORS[location.category],
+            }}
+          >
+            <CategoryIcon category={location.category} className="size-3.5" />
+            {CATEGORY_LABELS[location.category]}
+          </span>
+          <SproutBadge location={location} className="py-1" />
+        </div>
 
         {/* pr-12: clear of the panel's close button. */}
         <Heading className="mb-2 pr-12 text-lg font-semibold leading-snug text-foreground">

@@ -4,6 +4,7 @@ import { CATEGORY_COLORS, CATEGORY_LABELS } from '@/lib/locations';
 import type { EditAccess, Location } from '@/lib/types';
 import { CategoryIcon } from './category-icon';
 import EditLink from './edit-link';
+import { SproutBadge } from './sprout-badge';
 
 /** Non-published rows have no public page; their name opens the editor. */
 const href = (l: Location) =>
@@ -55,6 +56,7 @@ export function LocationTile({
       <div className="flex flex-col gap-1.5 p-3">
         <span className="flex flex-wrap items-center gap-2">
           <CategoryLabel location={location} />
+          <SproutBadge location={location} />
           <StatusBadge location={location} />
         </span>
         <h2 className="text-base font-semibold leading-snug">
@@ -100,8 +102,9 @@ export function LocationRow({
       >
         {location.name}
       </Link>
-      <span className="flex items-center gap-2 sm:w-56 sm:shrink-0">
+      <span className="flex flex-wrap items-center gap-2 sm:w-72 sm:shrink-0">
         <CategoryLabel location={location} />
+        <SproutBadge location={location} />
         <StatusBadge location={location} />
       </span>
       {location.address && (
