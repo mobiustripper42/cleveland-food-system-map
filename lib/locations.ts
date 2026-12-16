@@ -4,7 +4,12 @@
  * instead of constraint violations. Type-only schema imports keep Drizzle out
  * of the client bundle.
  */
-import type { contactRole, locations, locationStatus } from '@/lib/db/schema';
+import type {
+  contactRole,
+  locations,
+  locationStatus,
+  plotAvailability,
+} from '@/lib/db/schema';
 import type { Category } from '@/lib/types';
 import { STATE_PATTERN, ZIP_PATTERN } from './address';
 
@@ -37,6 +42,22 @@ export const CATEGORY_ON_COLORS: Record<Category, string> = {
 
 /** Editor-only flag on community gardens (`locations.sprout`). */
 export const SPROUT_LABEL = 'Sprout program';
+
+export type PlotAvailability = (typeof plotAvailability.enumValues)[number];
+
+/** Community gardens only (`locations.plots`); null = not specified. */
+export const PLOT_LABELS: Record<PlotAvailability, string> = {
+  yes: 'Yes',
+  no: 'No',
+  waitlist: 'Waitlist',
+};
+
+/** The public tag for each answer (PlotsBadge). */
+export const PLOT_BADGE_LABELS: Record<PlotAvailability, string> = {
+  yes: 'Plots available',
+  no: 'No plots available',
+  waitlist: 'Plot waitlist',
+};
 
 export const CATEGORIES = Object.keys(CATEGORY_LABELS) as Category[];
 
@@ -98,6 +119,7 @@ export const LOCATION_FIELDS = [
   'established',
   'status',
   'sprout',
+  'plots',
   'lat',
   'lng',
   'street',
@@ -185,6 +207,13 @@ export function parseLocationForm(formData: FormData): ParseResult {
   // Gardens only (locations_sprout_garden_only): dropped for other categories.
   const sprout = formData.get('sprout') === 'on' && category === 'garden';
 
+  // Gardens only too (locations_plots_garden_only); '' = not specified.
+  const plotsRaw = str('plots');
+  if (plotsRaw && !isKey(PLOT_LABELS, plotsRaw))
+    errors.plots = 'Pick an option.';
+  const plots =
+    category === 'garden' && isKey(PLOT_LABELS, plotsRaw) ? plotsRaw : null;
+
   const lat = coord('lat', 90);
   const lng = coord('lng', 180);
   if (!errors.lat && !errors.lng && (lat === null) !== (lng === null)) {
@@ -221,6 +250,7 @@ export function parseLocationForm(formData: FormData): ParseResult {
       established,
       status: status as LocationStatus,
       sprout,
+      plots,
       lat,
       lng,
       street,

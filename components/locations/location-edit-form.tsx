@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import {
+  type ReactNode,
   startTransition,
   useActionState,
   useEffect,
@@ -39,10 +40,13 @@ function savedMessage(s: Extract<UpdateLocationState, { status: 'saved' }>) {
 export function LocationEditForm({
   location,
   editor,
+  photo,
   onDirtyChange,
 }: {
   location: EditableLocation['location'];
   editor: boolean;
+  /** The photo picker, shown as the form's Photo section. */
+  photo?: ReactNode;
   /** Lets the tab strip flag unsaved changes. */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -85,7 +89,7 @@ export function LocationEditForm({
       ref={formRef}
       onSubmit={onSubmit}
       onChange={() => setDirty(true)}
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-6"
     >
       <ConfirmDialog
         open={confirmArchive !== null}
@@ -106,6 +110,7 @@ export function LocationEditForm({
         errors={errors}
         editor={editor}
         locationId={location.id}
+        photo={photo}
         onRichChange={() => setDirty(true)}
       />
       <div className="flex flex-wrap items-center gap-3">

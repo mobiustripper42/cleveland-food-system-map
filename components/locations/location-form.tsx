@@ -66,7 +66,7 @@ export function LocationForm() {
       ref={formRef}
       onSubmit={onSubmit}
       onChange={() => setStale(true)}
-      className="flex flex-col gap-4"
+      className="flex flex-col gap-6"
     >
       <LocationFields
         key={formKey}
