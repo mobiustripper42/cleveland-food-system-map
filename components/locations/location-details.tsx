@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CategoryIcon } from '@/components/locations/category-icon';
 import { ContactCard } from '@/components/locations/contact-card';
+import { PlotsBadge } from '@/components/locations/plots-badge';
 import { SproutBadge } from '@/components/locations/sprout-badge';
 import { contactHref } from '@/lib/contact';
 import { directionsUrl, formatSchedule } from '@/lib/format';
@@ -120,6 +121,7 @@ export default function LocationDetails({
             {CATEGORY_LABELS[location.category]}
           </span>
           <SproutBadge location={location} className="py-1" />
+          <PlotsBadge location={location} className="py-1" />
         </div>
 
         {/* pr-12: clear of the panel's close button. */}

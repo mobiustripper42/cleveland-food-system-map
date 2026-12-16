@@ -12,7 +12,8 @@ import { FilePickerDialog } from './file-picker-dialog';
 
 /**
  * The location's photo: a link to one of its library images. Saved as soon
- * as it's picked, independent of the details form's Save.
+ * as it's picked, independent of the details form's Save. Rendered inside
+ * that form's Photo section (LocationFields `photo`).
  */
 export function ProfilePhotoField({
   locationId,
@@ -49,17 +50,8 @@ export function ProfilePhotoField({
   }
 
   return (
-    <section aria-labelledby="photo-heading" className="flex flex-col gap-3">
-      <div>
-        <h2 id="photo-heading" className="text-lg font-semibold">
-          Photo
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Shown on the map and the location&apos;s page. Picked from Files, or
-          uploaded there.
-        </p>
-      </div>
-
+    // Heading and help come from the Details form's Photo section.
+    <div className="flex flex-col gap-3">
       {/* The 4/3 box is always there, so adding a first photo doesn't shift the page. */}
       <div className="relative aspect-[4/3] w-full max-w-sm overflow-hidden rounded-md border border-border bg-muted">
         {current ? (
@@ -137,6 +129,6 @@ export function ProfilePhotoField({
           })
         }
       />
-    </section>
+    </div>
   );
 }

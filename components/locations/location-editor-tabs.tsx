@@ -118,20 +118,20 @@ export function LocationEditorTabs({
       </TabsList>
 
       <TabsContent value="details" forceMount className="max-w-3xl">
-        <div className="flex flex-col gap-8">
-          <ProfilePhotoField
-            locationId={location.id}
-            locationName={location.name}
-            files={files}
-            profileFileId={profileFileId}
-            limits={fileLimits}
-          />
-          <LocationEditForm
-            location={location}
-            editor={editor}
-            onDirtyChange={markDirty.details}
-          />
-        </div>
+        <LocationEditForm
+          location={location}
+          editor={editor}
+          photo={
+            <ProfilePhotoField
+              locationId={location.id}
+              locationName={location.name}
+              files={files}
+              profileFileId={profileFileId}
+              limits={fileLimits}
+            />
+          }
+          onDirtyChange={markDirty.details}
+        />
       </TabsContent>
 
       {CONTENT_SECTIONS.map((section: ContentSection) => (

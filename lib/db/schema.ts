@@ -86,6 +86,13 @@ export const locationStatus = pgEnum('location_status', [
   'archived',
 ]);
 
+// Whether a community garden has plots open. Null = not specified.
+export const plotAvailability = pgEnum('plot_availability', [
+  'yes',
+  'no',
+  'waitlist',
+]);
+
 // Editors edit all; owners (location_owners) edit their own, but status and
 // sprout are editor-only — the app checks, and the locations_status_editor_only
 // and locations_sprout_editor_only triggers reject a change inside asUser()
@@ -102,6 +109,8 @@ export const locations = pgTable(
     // In the Sprout program. Gardens only (check below); editor-only. A
     // non-editor may only clear it by moving the location out of `garden`.
     sprout: boolean('sprout').notNull().default(false),
+    // Plots open? Gardens only (check below); editors and owners set it.
+    plots: plotAvailability('plots'),
     lat: numeric('lat', { precision: 10, scale: 7, mode: 'number' }),
     lng: numeric('lng', { precision: 10, scale: 7, mode: 'number' }),
     // Split address; formatAddress() (lib/address.ts) joins it for display.
@@ -145,6 +154,10 @@ export const locations = pgTable(
     check(
       'locations_sprout_garden_only',
       sql`not ${t.sprout} or ${t.category} = 'garden'`,
+    ),
+    check(
+      'locations_plots_garden_only',
+      sql`${t.plots} is null or ${t.category} = 'garden'`,
     ),
     check('locations_ward_positive', sql`${t.ward} > 0`),
     check('locations_state_format', sql`${t.state} ~ '^[A-Z]{2}$'`),
