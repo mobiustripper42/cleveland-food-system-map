@@ -214,7 +214,10 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 ## Data Rules
 
 - `status = 'published'` is the public filter — never hard delete; archive with `status = 'archived'`
-- KML import script lives in `scripts/import-kml.ts` — upserts on name + lat + lng; one-line KML addresses split via `parseOneLineAddress`
+- KML import script lives in `scripts/import-kml.ts` — upserts on name + lat + lng; one-line KML addresses split via `parseOneLineAddress`.
+  The KML was public, so imported contacts are listed publicly (`show_*` on for each field present); "Garden Manager" →
+  role `leader` (gardens only; no other label maps yet); the leader, else a lone contact, is primary. Re-imports
+  overwrite KML contacts' listings and replace the location's primary when the KML names one (`npm run import-kml[:prod]`)
 - Rich text (`site_sections.html`, `locations.social_links`, `locations.about`, `locations.history`) is sanitized
   on save and again on render via `lib/rich-text.ts`; render it in a `.rich-text` element (`app/globals.css`).
   The `location` profile tags each link with a platform icon class from its host (`link-icon-facebook|instagram|web`,
