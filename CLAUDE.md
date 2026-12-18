@@ -46,7 +46,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── account/          # Signed-in users: contact info (own `contacts` row), passkeys
 │   └── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
 ├── components/           # shadcn components + contact-form (+ StreamedContactForm for prerendered pages), login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input; `content` prop = long-form toolbar: text size, rule, images + PDF links from Files), ui/rich-text/file-image-node (Lexical node for a library image)
-│   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar — client-only, via MapClient
+│   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar, advanced-filter (Filters button + panel: Sprout, plots, ward; map + list) — client-only, via MapClient
 │   └── locations/        # location-details (header shared by map panel + detail page, plus ContentBody/ContactList; no hooks), location-tabs (detail page tabs), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit, in bordered sections Basics · Photo (edit only, saves on its own) · Location · Online), location-form (create), location-edit-form (edit), location-people (contacts + editors list, per-contact listing editor with live preview), contact-card (public contact block, shared), location-editor-tabs (the edit page's tabs; panels stay mounted), location-content-form (one content section's tab: editor + own Save), location-files (Files tab: upload queue, rename, delete), profile-photo-field + file-picker-dialog (photo = a pick from the library; the picker also serves the content editor, images or PDFs), edit-link (streams per-request edit access)
 ├── hooks/                # use-is-desktop (SSR-safe)
 ├── lib/
@@ -58,7 +58,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── content-sections.ts # location content sections (`about`, `history`): labels, help, text sizes, max length (client + server)
 │   ├── locations.ts      # CATEGORIES, category labels/colors, status labels + parseLocationForm (shared client/server validation)
 │   ├── format.ts         # schedule/time/phone formatters, directionsUrl
-│   ├── browse.ts         # /locations URL state: parseBrowseParams, browseQuery, matchesName
+│   ├── browse.ts         # /locations URL state (`?category&status&q&view&sprout=1&ward=N&plots=yes|waitlist`): parseBrowseParams, browseQuery, matchesQuery, matchesAdvanced (one rule for map + list)
 │   ├── site-url.ts       # SITE_URL (absolute origin from Vercel env) — metadataBase, sitemap, robots
 │   ├── address.ts        # street/city/state/zip helpers: formatAddress, parseOneLineAddress (client/server/scripts)
 │   ├── phone.ts          # normalizePhone — storage format for contact phones (client/server/scripts)
@@ -220,7 +220,7 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   The `location` profile tags each link with a platform icon class from its host (`link-icon-facebook|instagram|web`,
   glyphs as CSS masks in `globals.css`) — add platforms in `LINK_ICONS` + `PLATFORM_NAMES`. On render, `shortenLinkText` shows a bare-URL link as just its page name `social_links` uses `RichTextEditor` (Lexical); `/admin/sections` is still a raw-HTML textarea (to move to it)
 - Address is stored split (`street`, `city`, `state`, `zip`); public queries join it into one `address` string with `formatAddress`
-- Ward is derived, never typed: `wardFor(lat, lng)` (`lib/wards.ts`) on every create/update and in import-kml; null without
+- Ward is public (detail page shows "Cleveland Ward N"; map + list filter by it) but derived, never typed: `wardFor(lat, lng)` (`lib/wards.ts`) on every create/update and in import-kml; null without
   coordinates or outside the city. The KML's own Ward values are the old 17-ward map and are ignored. After a redistricting:
   `node scripts/fetch-wards.ts`, then `npm run backfill-wards` and `backfill-wards:prod`
 - Geocoding: `lib/geocode.ts` (Census, US only, misses bare place names). Admin form looks it up on demand and on save when coordinates are blank — editor-gated so we're not an open geocoding proxy

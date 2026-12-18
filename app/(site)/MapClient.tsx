@@ -1,13 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import {
+  AdvancedFilterButton,
+  AdvancedFilterPanel,
+} from '@/components/map/advanced-filter';
 import CategoryFilter from '@/components/map/category-filter';
 import SearchBar from '@/components/map/search-bar';
 import LocationPanel from '@/components/map/location-panel';
 import { useDebounced } from '@/hooks/use-debounced';
 import useIsDesktop from '@/hooks/use-is-desktop';
-import { matchesQuery } from '@/lib/browse';
+import {
+  matchesAdvanced,
+  matchesQuery,
+  NO_ADVANCED,
+  wardsIn,
+} from '@/lib/browse';
 import { CATEGORIES } from '@/lib/locations';
 import { distanceMiles, formatMiles, type UserPosition } from '@/lib/geo';
 import type { Category, EditAccess, Location } from '@/lib/types';
@@ -49,6 +58,9 @@ export default function MapClient({
     useState<Category[]>(CATEGORIES);
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounced(query);
+  const [advanced, setAdvanced] = useState(NO_ADVANCED);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersId = useId();
   // Store the id, not the object, so the panel shows fresh server data after
   // an edit (e.g. a new photo) revalidates `locations`.
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -101,7 +113,9 @@ export default function MapClient({
     }
   }, []);
 
-  const filtered = locations.filter((l) => matchesQuery(l, debouncedQuery));
+  const filtered = locations.filter(
+    (l) => matchesQuery(l, debouncedQuery) && matchesAdvanced(l, advanced),
+  );
 
   const counts: Record<Category, number> = {
     garden: filtered.filter((l) => l.category === 'garden').length,
@@ -129,7 +143,23 @@ export default function MapClient({
         activeCategories={activeCategories}
         counts={counts}
         onChange={setActiveCategories}
+        extra={
+          <AdvancedFilterButton
+            value={advanced}
+            open={filtersOpen}
+            onToggle={() => setFiltersOpen((o) => !o)}
+            controls={filtersId}
+          />
+        }
       />
+      {filtersOpen && (
+        <AdvancedFilterPanel
+          id={filtersId}
+          value={advanced}
+          onChange={setAdvanced}
+          wards={wardsIn(locations)}
+        />
+      )}
       {nearest && !isDesktop && (
         <button
           type="button"
