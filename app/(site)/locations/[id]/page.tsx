@@ -128,11 +128,19 @@ export default async function LocationPage({ params }: { params: Params }) {
         location={location}
         heading="h1"
         meta={
-          location.established && (
-            <p className={cn(detailClasses.field, 'italic')}>
-              Est. {formatEstablished(location.established)}
-            </p>
-          )
+          <>
+            {location.established && (
+              <p className={cn(detailClasses.field, 'italic')}>
+                Est. {formatEstablished(location.established)}
+              </p>
+            )}
+            {/* Derived from the pin on save; null outside the city. */}
+            {location.ward !== null && (
+              <p className={detailClasses.field}>
+                Cleveland Ward {location.ward}
+              </p>
+            )}
+          </>
         }
         sendMessage={false}
         bodyClassName="px-4 pb-4 pt-3"

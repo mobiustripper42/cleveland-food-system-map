@@ -61,6 +61,7 @@ const locationColumns = {
   status: locations.status,
   sprout: locations.sprout,
   plots: locations.plots,
+  ward: locations.ward,
   lat: locations.lat,
   lng: locations.lng,
   street: locations.street,

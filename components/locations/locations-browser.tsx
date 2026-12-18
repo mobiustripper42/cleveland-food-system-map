@@ -1,18 +1,30 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useDebounced } from '@/hooks/use-debounced';
+import {
+  AdvancedFilterButton,
+  AdvancedFilterPanel,
+} from '@/components/map/advanced-filter';
 import CategoryFilter from '@/components/map/category-filter';
 import SearchBar from '@/components/map/search-bar';
 import {
+  advancedCount,
   browseQuery,
   DEFAULT_STATUSES,
+  matchesAdvanced,
   matchesQuery,
+  NO_ADVANCED,
+  wardsIn,
   type BrowseState,
   type BrowseView,
 } from '@/lib/browse';
 import { CATEGORIES, STATUSES, type LocationStatus } from '@/lib/locations';
 import type { Category, EditAccess, Location } from '@/lib/types';
+import {
+  TOGGLE_GROUP,
+  toggleClass,
+} from '@/components/ui/toggle-group-classes';
 import { LocationRow, LocationTile } from './location-tile';
 
 const STATUS_FILTER_LABELS: Record<LocationStatus, string> = {
@@ -20,16 +32,6 @@ const STATUS_FILTER_LABELS: Record<LocationStatus, string> = {
   draft: 'Drafts',
   archived: 'Archived',
 };
-
-// No overflow-hidden on the group: it would clip the buttons' focus rings.
-// The end buttons round their own corners instead.
-const TOGGLE_GROUP = 'inline-flex rounded-md border border-input text-sm';
-const toggleClass = (on: boolean) =>
-  `inline-flex min-h-11 cursor-pointer items-center px-3 first:rounded-l-md last:rounded-r-md focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-    on
-      ? 'bg-foreground text-background'
-      : 'bg-background text-foreground hover:bg-muted'
-  }`;
 
 /**
  * Filters locally (~100 rows) and mirrors state into the URL with
@@ -55,6 +57,12 @@ export default function LocationsBrowser({
   const [query, setQuery] = useState(initial.q);
   const debouncedQuery = useDebounced(query);
   const [view, setView] = useState<BrowseView>(initial.view);
+  const [advanced, setAdvanced] = useState(initial.advanced);
+  // Open from the start when a link arrives with filters on.
+  const [filtersOpen, setFiltersOpen] = useState(
+    advancedCount(initial.advanced) > 0,
+  );
+  const filtersId = useId();
 
   // Nothing but published to show: ignore ?status= (and drop it from the URL).
   const canFilterStatus = managed.length > 0;
@@ -66,14 +74,16 @@ export default function LocationsBrowser({
       statuses: activeStatuses,
       q: debouncedQuery,
       view,
+      advanced,
     });
     if (qs !== window.location.search) {
       window.history.replaceState(null, '', window.location.pathname + qs);
     }
-  }, [categories, activeStatuses, debouncedQuery, view]);
+  }, [categories, activeStatuses, debouncedQuery, view, advanced]);
 
-  const byName = [...locations, ...managed].filter((l) =>
-    matchesQuery(l, debouncedQuery),
+  const all = [...locations, ...managed];
+  const byName = all.filter(
+    (l) => matchesQuery(l, debouncedQuery) && matchesAdvanced(l, advanced),
   );
   const statusCounts = { published: 0, draft: 0, archived: 0 } as Record<
     LocationStatus,
@@ -105,7 +115,23 @@ export default function LocationsBrowser({
         activeCategories={categories}
         counts={counts}
         onChange={setCategories}
+        extra={
+          <AdvancedFilterButton
+            value={advanced}
+            open={filtersOpen}
+            onToggle={() => setFiltersOpen((o) => !o)}
+            controls={filtersId}
+          />
+        }
       />
+      {filtersOpen && (
+        <AdvancedFilterPanel
+          id={filtersId}
+          value={advanced}
+          onChange={setAdvanced}
+          wards={wardsIn(all)}
+        />
+      )}
 
       {canFilterStatus && (
         <div className="flex flex-wrap items-center gap-2 px-3 pt-2">
@@ -157,12 +183,15 @@ export default function LocationsBrowser({
       {shown.length === 0 ? (
         <div className="flex flex-col items-center gap-3 px-3 py-8 text-center text-muted-foreground">
           <p>No locations match.</p>
-          {(query || categories.length < CATEGORIES.length) && (
+          {(query ||
+            categories.length < CATEGORIES.length ||
+            advancedCount(advanced) > 0) && (
             <button
               type="button"
               onClick={() => {
                 setQuery('');
                 setCategories(CATEGORIES);
+                setAdvanced(NO_ADVANCED);
               }}
               className="link inline-flex min-h-11 cursor-pointer items-center"
             >
