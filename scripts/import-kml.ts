@@ -8,7 +8,8 @@
  * has full access, so this is trusted tooling only; created_by/updated_by stay null.
  *
  * Idempotent: locations upsert on (name, lat, lng), contacts on email, links
- * are insert-or-ignore. The whole import runs in one transaction.
+ * on (location, contact) — a re-import overwrites a KML contact's listing
+ * (public, role, primary). The whole import runs in one transaction.
  * Placemarks without <coordinates> (the markets) are geocoded from their
  * address via the US Census geocoder — once: later runs reuse the stored pin,
  * so editor corrections stick.
@@ -26,6 +27,7 @@ import {
   contacts,
   locationContacts,
   locations,
+  type contactRole,
   type locationCategory,
 } from '../lib/db/schema.ts';
 import { formatAddress, parseOneLineAddress } from '../lib/address.ts';
@@ -60,11 +62,14 @@ const KML_FILE =
 // ---------------------------------------------------------------------------
 
 type Category = (typeof locationCategory.enumValues)[number];
+type ContactRole = (typeof contactRole.enumValues)[number];
 
 interface ContactRecord {
   name: string | null;
   phone: string | null;
   email: string | null;
+  /** From the label ("Garden Manager" → leader); only roles the category offers. */
+  role: ContactRole | null;
 }
 
 interface LocationRecord {
@@ -85,6 +90,8 @@ interface LocationRecord {
 interface ParsedPlacemark {
   location: LocationRecord;
   contacts: ContactRecord[];
+  /** Index into contacts of the primary: the leader, else a lone contact. */
+  primary: number | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -109,8 +116,9 @@ function categoryFromStyleUrl(styleUrl: string | undefined): Category | null {
 // Description parsing
 //
 // Descriptions are <br>-separated lines, mostly "Label: value". Contact lines
-// (manager / email / phone) become contacts and are kept OUT of about — about
-// is public, contacts are not. Everything unrecognized goes to about.
+// (manager / email / phone) become contacts and are kept OUT of about. The KML
+// was public, so imported contacts are listed publicly (show_* per field
+// present); about holds everything unrecognized.
 // ---------------------------------------------------------------------------
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -138,6 +146,12 @@ function classifyLabel(label: string): LineKind | null {
   return null;
 }
 
+// Name label → role. Only "Garden Manager" (and the "Garden Manger" typo) maps
+// for now; "Farm Manager", "Executive Director", "Contact" have no role option.
+function labelRole(label: string): ContactRole | null {
+  return /garden\s+mana?ge?r/i.test(label) ? 'leader' : null;
+}
+
 /**
  * Plain lines → one escaped paragraph with <br>s: the same shape the
  * location_about migration gave the old notes. Sanitized again on render
@@ -163,7 +177,12 @@ function parseDescription(html: string) {
   const current = (field?: 'phone' | 'email'): ContactRecord => {
     const last = people.at(-1);
     if (last && (!field || last[field] === null)) return last;
-    const fresh: ContactRecord = { name: null, phone: null, email: null };
+    const fresh: ContactRecord = {
+      name: null,
+      phone: null,
+      email: null,
+      role: null,
+    };
     people.push(fresh);
     return fresh;
   };
@@ -183,7 +202,12 @@ function parseDescription(html: string) {
       // "Contact: someone@example.org"
       current('email').email = value.toLowerCase();
     } else if (kind === 'name') {
-      people.push({ name: value || null, phone: null, email: null });
+      people.push({
+        name: value || null,
+        phone: null,
+        email: null,
+        role: labelRole(labeled![1]!),
+      });
     } else if (kind === 'email') {
       current('email').email = value.toLowerCase() || null;
     } else if (kind === 'phone' || (!kind && /^[\d\s().-]{10,}$/.test(line))) {
@@ -289,6 +313,14 @@ function parsePlacemark(
 
   // --- Description ---
   const desc = parseDescription(descHtml);
+  // Roles are garden vocabulary (roleOptions in lib/locations.ts, which plain
+  // Node can't import).
+  const people =
+    category === 'garden'
+      ? desc.contacts
+      : desc.contacts.map((c) => ({ ...c, role: null }));
+  const leaders = people.flatMap((c, i) => (c.role === 'leader' ? [i] : []));
+  const primary = leaders[0] ?? (people.length === 1 ? 0 : null);
   const website = extendedData(placemark, 'Website')?.trim() || desc.website;
   const address = cleanAddress(rawAddress ?? desc.address);
 
@@ -300,6 +332,10 @@ function parsePlacemark(
         : `"${name}": missing <coordinates> and address — will be imported with null lat/lng`,
     );
   if (desc.contacts.length === 0) warnings.push(`"${name}": no contact info`);
+  if (leaders.length > 1)
+    warnings.push(`"${name}": ${leaders.length} garden managers — first is primary`);
+  if (people.length > 1 && primary === null)
+    warnings.push(`"${name}": ${people.length} contacts, none primary`);
   for (const c of desc.contacts) {
     if (c.email && !EMAIL_RE.test(c.email))
       warnings.push(`"${name}": malformed email "${c.email}"`);
@@ -332,7 +368,8 @@ function parsePlacemark(
         website,
         about: textToHtml(desc.about),
       },
-      contacts: desc.contacts,
+      contacts: people,
+      primary,
     },
     warnings,
   };
@@ -349,6 +386,7 @@ interface WriteCounts {
   contactsCreated: number;
   contactsClaimed: number;
   linksCreated: number;
+  primariesSet: number;
 }
 
 type Db = ReturnType<typeof drizzle>;
@@ -358,8 +396,9 @@ type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 // key; email-less contacts are matched on (name, phone).
 async function upsertContact(
   tx: Tx,
-  c: ContactRecord,
+  { name, phone, email }: ContactRecord,
 ): Promise<{ id: string; created: boolean }> {
+  const c = { name, phone, email };
   if (c.email) {
     const [row] = await tx
       .insert(contacts)
@@ -431,10 +470,11 @@ async function writeRecords(
     contactsCreated: 0,
     linksCreated: 0,
     contactsClaimed: 0,
+    primariesSet: 0,
   };
 
   await db.transaction(async (tx) => {
-    for (const { location: parsed, contacts: people } of records) {
+    for (const { location: parsed, contacts: people, primary } of records) {
       let location = parsed;
       if (location.lat === null && location.street) {
         const coords = await resolveCoords(tx, location).catch(
@@ -478,15 +518,60 @@ async function writeRecords(
       if (loc!.inserted) counts.inserted++;
       else counts.updated++;
 
-      for (const person of people) {
+      // The KML was public: list what it gave. Re-imports overwrite the
+      // listing of KML contacts; contacts editors added are left alone.
+      let primaryId: string | null = null;
+      for (const [i, person] of people.entries()) {
         const contact = await upsertContact(tx, person);
         if (contact.created) counts.contactsCreated++;
-        const linked = await tx
+        if (i === primary) primaryId = contact.id;
+        const [link] = await tx
           .insert(locationContacts)
-          .values({ location_id: loc!.id, contact_id: contact.id })
-          .onConflictDoNothing()
-          .returning({ id: locationContacts.contact_id });
-        counts.linksCreated += linked.length;
+          .values({
+            location_id: loc!.id,
+            contact_id: contact.id,
+            role: person.role,
+            is_primary: false,
+            show_name: person.name !== null,
+            show_email: person.email !== null,
+            show_phone: person.phone !== null,
+          })
+          .onConflictDoUpdate({
+            target: [locationContacts.location_id, locationContacts.contact_id],
+            set: {
+              role: sql`excluded.role`,
+              is_primary: false,
+              show_name: sql`excluded.show_name`,
+              show_email: sql`excluded.show_email`,
+              show_phone: sql`excluded.show_phone`,
+            },
+          })
+          .returning({ created: sql<boolean>`xmax = 0` });
+        if (link!.created) counts.linksCreated++;
+      }
+
+      // One primary per location (location_contacts_one_primary_idx): clear
+      // any other first, including one an editor picked.
+      if (primaryId) {
+        await tx
+          .update(locationContacts)
+          .set({ is_primary: false })
+          .where(
+            and(
+              eq(locationContacts.location_id, loc!.id),
+              eq(locationContacts.is_primary, true),
+            ),
+          );
+        await tx
+          .update(locationContacts)
+          .set({ is_primary: true })
+          .where(
+            and(
+              eq(locationContacts.location_id, loc!.id),
+              eq(locationContacts.contact_id, primaryId),
+            ),
+          );
+        counts.primariesSet++;
       }
     }
 
@@ -620,9 +705,14 @@ function printVerboseTable(records: ParsedPlacemark[]) {
   console.log('\n' + header);
   console.log(divider);
 
-  for (const { location: r, contacts: people } of records) {
+  for (const { location: r, contacts: people, primary } of records) {
     const contactSummary = people
-      .map((c) => [c.name, c.phone, c.email].filter(Boolean).join(' / '))
+      .map(
+        (c, i) =>
+          (i === primary ? '★ ' : '') +
+          (c.role ? `[${c.role}] ` : '') +
+          [c.name, c.phone, c.email].filter(Boolean).join(' / '),
+      )
       .join('; ');
     console.log(
       pad(r.name, COL.name) +
@@ -661,6 +751,7 @@ function printSummary(
     console.log(`Located:           ${counts.geocoded}`);
     console.log(`Contacts created:  ${counts.contactsCreated}`);
     console.log(`Links created:     ${counts.linksCreated}`);
+    console.log(`Primaries set:     ${counts.primariesSet}`);
     console.log(`Contacts claimed:  ${counts.contactsClaimed}`);
   }
 
