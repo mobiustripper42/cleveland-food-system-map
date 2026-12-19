@@ -162,6 +162,61 @@ async function grantOwner(who: Who, locationId: string, email: string) {
   return { account, created, added: added.length > 0 };
 }
 
+type Attached = {
+  /** False: they were already a contact here, and nothing changed. */
+  linked: boolean;
+  /** The primary contact this one replaced. */
+  replaced: string | null;
+  /** Something stayed private because the saved value isn't what was typed. */
+  held: boolean;
+};
+
+/**
+ * Attaches contact `id` with the listing from the add form. A reused contact
+ * keeps its saved details, which the form never showed — so only values that
+ * match what was typed (and previewed) go public.
+ */
+async function attach(
+  tx: Tx,
+  who: Who,
+  locationId: string,
+  id: string,
+  typed: { email: string | null; name: string | null; phone: string | null },
+  listing: Listing,
+): Promise<Attached> {
+  if (!(await link(tx, locationId, id)).length) {
+    return { linked: false, replaced: null, held: false };
+  }
+  await fillBlanks(tx, who, id, typed.name, typed.phone);
+  const [saved] = await tx
+    .select({
+      name: contacts.name,
+      email: contacts.email,
+      phone: contacts.phone,
+    })
+    .from(contacts)
+    .where(eq(contacts.id, id));
+  const safe = {
+    ...listing,
+    show_name:
+      listing.show_name &&
+      (listing.public_name !== null || saved?.name === typed.name),
+    show_email:
+      listing.show_email &&
+      (saved?.email?.toLowerCase() ?? null) === typed.email,
+    show_phone: listing.show_phone && saved?.phone === typed.phone,
+  };
+  const { replaced } = await setListing(tx, locationId, id, safe);
+  return {
+    linked: true,
+    replaced,
+    held:
+      safe.show_name !== listing.show_name ||
+      safe.show_email !== listing.show_email ||
+      safe.show_phone !== listing.show_phone,
+  };
+}
+
 /**
  * Attaches the contact with this email (reused across locations — emails are
  * unique), or a new one. New contacts are never claimed here (claimByEmail
@@ -171,7 +226,8 @@ async function attachContact(
   who: Who,
   locationId: string,
   c: { email: string | null; name: string | null; phone: string | null },
-): Promise<{ added: boolean; reused: boolean }> {
+  listing: Listing,
+): Promise<Attached & { reused: boolean }> {
   // Any contact with this email, wherever it's listed.
   const [existing] = c.email
     ? await db
@@ -180,21 +236,19 @@ async function attachContact(
         .where(sql`lower(${contacts.email}) = ${c.email}`)
     : [];
 
-  const added = await asUser(who.userId, async (tx) => {
+  const attached = await asUser(who.userId, async (tx) => {
     if (existing) {
-      const rows = await link(tx, locationId, existing.id);
-      await fillBlanks(tx, who, existing.id, c.name, c.phone);
-      return rows.length > 0;
+      return attach(tx, who, locationId, existing.id, c, listing);
     }
     const [{ id }] = await tx
       .insert(contacts)
       .values(c)
       .returning({ id: contacts.id });
-    return (await link(tx, locationId, id)).length > 0;
+    return attach(tx, who, locationId, id, c, listing);
   });
 
   if (!existing && c.email) await claimByEmail(c.email);
-  return { added, reused: Boolean(existing) };
+  return { ...attached, reused: Boolean(existing) };
 }
 
 /**
@@ -213,7 +267,10 @@ async function claimByEmail(email: string) {
   if (account) await reconcileUserContact(db, account);
 }
 
-/** Add form: email/name/phone + "Contact" and (editors) "Editor" boxes. */
+/**
+ * Add form: the contact's details, how they're listed here, and (editors)
+ * "Contact" / "Editor" boxes.
+ */
 export async function addPerson(
   locationId: string,
   _prev: PeopleActionState,
@@ -222,28 +279,10 @@ export async function addPerson(
   const who = await access(locationId);
   if (isError(who)) return who;
 
-  const rawEmail = field(formData, 'email').trim();
-  const email = rawEmail ? normalizeEmail(rawEmail) : null;
-  if (rawEmail && !email) {
-    return { status: 'error', message: 'Enter a valid email.', field: 'email' };
-  }
-  const name = field(formData, 'name').trim() || null;
-  if (name && name.length > NAME_MAX) {
-    return {
-      status: 'error',
-      message: `Name is limited to ${NAME_MAX} characters.`,
-      field: 'name',
-    };
-  }
-  const rawPhone = field(formData, 'phone').trim();
-  const phone = rawPhone ? normalizePhone(rawPhone) : null;
-  if (rawPhone && !phone) {
-    return {
-      status: 'error',
-      message: 'Enter a 10-digit phone number, e.g. (216) 555-1234.',
-      field: 'phone',
-    };
-  }
+  const details = parseDetails(formData);
+  if ('status' in details) return details;
+  const { name, phone } = details;
+  const email = details.email ?? null;
   const asContact = formData.get('contact') === 'on';
   const asOwner = formData.get('owner') === 'on';
 
@@ -259,12 +298,24 @@ export async function addPerson(
     };
   }
   if (asContact && !email && !name && !phone) {
-    return { status: 'error', message: 'Enter an email, name, or phone.' };
+    return {
+      status: 'error',
+      message: 'Enter a name, email, or phone.',
+      field: 'name',
+    };
+  }
+  const listing = asContact ? parseListing(formData) : null;
+  if (listing && 'status' in listing) return listing;
+  // Before any write: granting access isn't in the contact's transaction.
+  if (listing && !(await roleFits(db, locationId, listing.role))) {
+    return BAD_ROLE;
   }
 
   const label = email ?? name ?? phone;
   const notes: string[] = [];
   try {
+    // Their own profile contact, when a verified account is made an editor.
+    let ownContact: string | null = null;
     if (asOwner) {
       const { account, created, added } = await grantOwner(
         who,
@@ -277,33 +328,42 @@ export async function addPerson(
           : `${label} was already an editor.`,
       );
       if (created) notes.push('They can sign in with an emailed code.');
-
-      if (asContact && account.emailVerified) {
-        // Their own profile contact (linked above, or created now).
-        const contactId = await ensureUserContact(db, account);
-        const linked = await asUser(who.userId, async (tx) => {
-          const rows = await link(tx, locationId, contactId!);
-          await fillBlanks(tx, who, contactId!, name, phone);
-          return rows.length > 0;
-        });
-        notes.push(linked ? 'Added as a contact.' : 'Already a contact.');
-        changed();
-        return { status: 'done', message: notes.join(' ') };
+      if (listing && account.emailVerified) {
+        ownContact = await ensureUserContact(db, account);
       }
     }
-    if (asContact) {
-      const { added, reused } = await attachContact(who, locationId, {
-        email,
-        name,
-        phone,
-      });
+    if (listing) {
+      const typed = { email, name, phone };
+      const { linked, replaced, held, reused } = ownContact
+        ? {
+            ...(await asUser(who.userId, (tx) =>
+              attach(tx, who, locationId, ownContact!, typed, listing),
+            )),
+            reused: false,
+          }
+        : await attachContact(who, locationId, typed, listing);
+      if (!linked && !asOwner) {
+        return {
+          status: 'error',
+          message: 'Already a contact here — use Edit on their row.',
+          field: 'email',
+        };
+      }
       notes.push(
-        !added
-          ? `${label} is already a contact.`
+        !linked
+          ? 'Already a contact.'
           : reused
             ? `Added existing contact ${label}.`
             : `Added contact ${label}.`,
       );
+      if (replaced) {
+        notes.push(`${replaced} is no longer the primary contact.`);
+      }
+      if (held) {
+        notes.push(
+          'Their saved details differ from what you entered, so those aren’t public yet — use Edit to choose what to show.',
+        );
+      }
     }
   } catch (err) {
     return writeError(err);
@@ -485,13 +545,77 @@ function parseListing(formData: FormData): Listing | PeopleActionState {
   };
 }
 
+const BAD_ROLE: PeopleActionState = {
+  status: 'error',
+  message: 'Pick a role.',
+  field: 'role',
+};
+
+/** Whether the location exists and its category offers `role`. */
+async function roleFits(
+  q: Tx | typeof db,
+  locationId: string,
+  role: ContactRole | null,
+) {
+  const [loc] = await q
+    .select({ category: locations.category })
+    .from(locations)
+    .where(eq(locations.id, locationId));
+  return Boolean(loc) && (!role || roleOptions(loc.category).includes(role));
+}
+
+/**
+ * Saves how the location lists a linked contact. Making them primary takes the
+ * flag from the current primary first (one per location, enforced by a unique
+ * index); `replaced` names that contact.
+ */
+async function setListing(
+  tx: Tx,
+  locationId: string,
+  contactId: string,
+  listing: Listing,
+): Promise<{ saved: boolean; replaced: string | null }> {
+  let previous: string | null = null;
+  if (listing.is_primary) {
+    const [taken] = await tx
+      .update(locationContacts)
+      .set({ is_primary: false })
+      .where(
+        and(
+          eq(locationContacts.location_id, locationId),
+          eq(locationContacts.is_primary, true),
+          ne(locationContacts.contact_id, contactId),
+        ),
+      )
+      .returning({ contact_id: locationContacts.contact_id });
+    if (taken) {
+      const [c] = await tx
+        .select({ name: contacts.name, email: contacts.email })
+        .from(contacts)
+        .where(eq(contacts.id, taken.contact_id));
+      previous = c?.name ?? c?.email ?? 'The previous contact';
+    }
+  }
+
+  const saved = await tx
+    .update(locationContacts)
+    .set(listing)
+    .where(
+      and(
+        eq(locationContacts.location_id, locationId),
+        eq(locationContacts.contact_id, contactId),
+      ),
+    )
+    .returning({ contact_id: locationContacts.contact_id });
+  return { saved: saved.length > 0, replaced: previous };
+}
+
 /**
  * The row editor: how this location lists a contact (primary, role, what's
  * public) and — when the form sends `details=1` — the contact's own details.
  *
- * Listing: anyone who can edit the location (editors, owners). Making
- * someone primary takes the flag from the current primary in the same
- * transaction (one per location, enforced by a unique index).
+ * Listing: anyone who can edit the location (editors, owners). See
+ * setListing for primary.
  *
  * Details: editors any contact; owners unclaimed contacts on only their
  * locations (mayEdit). A claimed email mirrors the account's
@@ -517,17 +641,8 @@ export async function saveContact(
   let replaced: string | null;
   try {
     replaced = await asUser(who.userId, async (tx) => {
-      const [loc] = await tx
-        .select({ category: locations.category })
-        .from(locations)
-        .where(eq(locations.id, locationId));
-      if (!loc) throw new Abort(NOT_ALLOWED);
-      if (listing.role && !roleOptions(loc.category).includes(listing.role)) {
-        throw new Abort({
-          status: 'error',
-          message: 'Pick a role.',
-          field: 'role',
-        });
+      if (!(await roleFits(tx, locationId, listing.role))) {
+        throw new Abort(BAD_ROLE);
       }
 
       if (details) {
@@ -559,39 +674,13 @@ export async function saveContact(
         }
       }
 
-      let previous: string | null = null;
-      if (listing.is_primary) {
-        const [taken] = await tx
-          .update(locationContacts)
-          .set({ is_primary: false })
-          .where(
-            and(
-              eq(locationContacts.location_id, locationId),
-              eq(locationContacts.is_primary, true),
-              ne(locationContacts.contact_id, contactId),
-            ),
-          )
-          .returning({ contact_id: locationContacts.contact_id });
-        if (taken) {
-          const [c] = await tx
-            .select({ name: contacts.name, email: contacts.email })
-            .from(contacts)
-            .where(eq(contacts.id, taken.contact_id));
-          previous = c?.name ?? c?.email ?? 'The previous contact';
-        }
-      }
-
-      const saved = await tx
-        .update(locationContacts)
-        .set(listing)
-        .where(
-          and(
-            eq(locationContacts.location_id, locationId),
-            eq(locationContacts.contact_id, contactId),
-          ),
-        )
-        .returning({ contact_id: locationContacts.contact_id });
-      if (!saved.length) throw new Abort(NOT_ALLOWED);
+      const { saved, replaced: previous } = await setListing(
+        tx,
+        locationId,
+        contactId,
+        listing,
+      );
+      if (!saved) throw new Abort(NOT_ALLOWED);
       return previous;
     });
   } catch (err) {
@@ -601,7 +690,7 @@ export async function saveContact(
       return {
         status: 'error',
         message:
-          'Another contact already has that email — add it with the form below instead.',
+          'Another contact already has that email — use Add a contact with that email instead.',
         field: 'email',
       };
     }

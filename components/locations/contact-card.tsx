@@ -10,16 +10,19 @@ export type ContactCardData = {
 /**
  * One contact: name with its optional label (role) in parentheses, call and
  * email links. No hooks —
- * shared by the public details (map panel, /locations/<id>), the editor-only
- * section, and the edit page's preview.
+ * shared by the public details (map panel, /locations/<id>), the private
+ * contacts box, and the edit page's preview.
  */
 export function ContactCard({
   contact,
   label,
+  note,
   as: Tag = 'li',
 }: {
   contact: ContactCardData;
   label?: string;
+  /** Small print under the name. */
+  note?: string;
   as?: 'li' | 'div';
 }) {
   return (
@@ -42,6 +45,7 @@ export function ContactCard({
           </div>
         )
       )}
+      {note && <div className="text-sm text-muted-foreground">{note}</div>}
       {contact.phone && (
         <div className={detailClasses.field}>
           <a

@@ -162,7 +162,7 @@ export function LocationEditorTabs({
         />
       </TabsContent>
 
-      <TabsContent value="people" forceMount className="max-w-3xl">
+      <TabsContent value="people" forceMount>
         <LocationPeople
           locationId={location.id}
           category={location.category}

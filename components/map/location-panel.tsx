@@ -8,6 +8,7 @@ import LocationDetails, {
   detailClasses,
 } from '@/components/locations/location-details';
 import { SEARCH_INPUT_ID } from '@/components/map/search-bar';
+import { Button } from '@/components/ui/button';
 import type { EditAccess, Location } from '@/lib/types';
 
 interface Props {
@@ -83,9 +84,6 @@ export default function LocationPanel({
 
   if (!location) return null;
 
-  // Others are on the full page.
-  const moreContacts = location.contacts.filter((c) => !c.is_primary).length;
-
   const distance =
     userPosition && location.lat !== null && location.lng !== null
       ? distanceMiles(userPosition, { lat: location.lat, lng: location.lng })
@@ -132,16 +130,10 @@ export default function LocationPanel({
             )
           }
         >
-          <div className="mt-3 flex flex-wrap gap-x-6">
-            <Link
-              href={`/locations/${location.id}`}
-              className={detailClasses.link}
-            >
-              {moreContacts > 0
-                ? `Full page · ${moreContacts} more ${moreContacts === 1 ? 'contact' : 'contacts'}`
-                : 'Full page'}
-            </Link>
-            {/* Outside EditorSection: owners can edit but aren't editors. */}
+          <div className="mt-4 flex flex-col items-start gap-1">
+            <Button asChild className="w-full">
+              <Link href={`/locations/${location.id}`}>Details</Link>
+            </Button>
             <EditLink
               access={editAccess}
               id={location.id}

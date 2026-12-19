@@ -63,8 +63,7 @@ export function ContentBody({ html }: { html: string }) {
  * client panel and on the server-rendered /locations/[id] page (which puts
  * content sections and contacts in tabs below it).
  * `meta` goes under the name; `children` at the end.
- * `contacts="primary"`: the primary contact's shared email/phone, no name
- * (map panel). `sendMessage`: the link to the contact form (the detail page
+ * `contacts="primary"`: what the primary contact shares (map panel). `sendMessage`: the link to the contact form (the detail page
  * has its own Contact tab).
  */
 export default function LocationDetails({
@@ -87,12 +86,7 @@ export default function LocationDetails({
   const directions = directionsUrl(location);
   const SubHeading = Heading === 'h1' ? 'h2' : 'h3';
   const shown =
-    contacts === 'primary'
-      ? // The map shows no names: just how to reach the primary contact.
-        location.contacts
-          .filter((c) => c.is_primary && (c.email || c.phone))
-          .map((c) => ({ ...c, name: null }))
-      : [];
+    contacts === 'primary' ? location.contacts.filter((c) => c.is_primary) : [];
 
   return (
     <>
