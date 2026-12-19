@@ -270,7 +270,7 @@ export const marketSchedules = pgTable(
 );
 
 // Manager PII: editors, the contact's own user, and owners of a linked
-// location (getEditorContacts, getLocationForEdit). Owners may edit a contact
+// location (getPrivateContacts, getLocationForEdit). Owners may edit a contact
 // only while it's unclaimed and every location it's on is theirs
 // (ownsAllContactLocations in queries.ts).
 //

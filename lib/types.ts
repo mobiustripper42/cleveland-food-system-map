@@ -1,8 +1,8 @@
 import type { locationCategory } from '@/lib/db/schema';
 import type {
   getEditAccess,
-  getEditorContacts,
   getLocationForEdit,
+  getPrivateContacts,
   getPublishedLocations,
 } from '@/lib/db/queries';
 
@@ -17,9 +17,8 @@ export type MarketSchedule = Location['schedules'][number];
 export type PublicContact = Location['contacts'][number];
 export type NewLocation = Omit<Location, 'id'>;
 
-/** Resolves to null for anyone who isn't an editor. */
-export type EditorContacts = ReturnType<typeof getEditorContacts>;
-export type Contact = NonNullable<Awaited<EditorContacts>>[string][number];
+/** Resolves to null for anyone who can't edit the location. */
+export type PrivateContacts = ReturnType<typeof getPrivateContacts>;
 
 /** Resolves to 'all' for editors, else the ids of locations the user owns. */
 export type EditAccess = ReturnType<typeof getEditAccess>;

@@ -343,40 +343,63 @@ export const isEditor = cache(async (): Promise<boolean> => {
 });
 
 /**
- * Manager contacts for published locations, keyed by location id — or null
- * unless the request comes from an editor. This editor check is the only
- * thing keeping PII off the page.
+ * What a location's contacts keep private: only the values the public page
+ * doesn't show, plus a name to say whose they are. Contacts with nothing
+ * private are left out. Null unless the request may edit the location — that
+ * check is the only thing keeping PII off the page.
  */
-export async function getEditorContacts() {
-  if (!(await isEditor())) return null;
+export async function getPrivateContacts(locationId: string) {
+  if (!(await canEditLocation(locationId))) return null;
 
-  const rows = await db
-    .select({
-      location_id: locationContacts.location_id,
-      id: contacts.id,
-      name: contacts.name,
-      phone: contacts.phone,
-      email: contacts.email,
+  const [[loc], rows] = await Promise.all([
+    db
+      .select({ category: locations.category })
+      .from(locations)
+      .where(eq(locations.id, locationId)),
+    db
+      .select({
+        id: contacts.id,
+        name: contacts.name,
+        phone: contacts.phone,
+        email: contacts.email,
+        is_primary: locationContacts.is_primary,
+        role: locationContacts.role,
+        public_name: locationContacts.public_name,
+        show_name: locationContacts.show_name,
+        show_email: locationContacts.show_email,
+        show_phone: locationContacts.show_phone,
+      })
+      .from(locationContacts)
+      .innerJoin(contacts, eq(locationContacts.contact_id, contacts.id))
+      .where(eq(locationContacts.location_id, locationId))
+      .orderBy(asc(contacts.name)),
+  ]);
+  if (!loc) return null;
+
+  return rows
+    .flatMap((c) => {
+      // As publicContactColumns: "Show as" wins over the real name.
+      const listedAs = c.show_name ? c.public_name?.trim() || c.name : null;
+      const email = c.show_email ? null : c.email;
+      const phone = c.show_phone ? null : c.phone;
+      const namePrivate = Boolean(c.name) && c.name !== listedAs;
+      if (!namePrivate && !email && !phone) return [];
+      return [
+        {
+          id: c.id,
+          is_primary: c.is_primary,
+          role: c.role,
+          name: c.name ?? listedAs,
+          /** The public "Show as" name, when it hides the real one. */
+          listed_as: namePrivate ? listedAs : null,
+          email,
+          phone,
+        },
+      ];
     })
-    .from(locationContacts)
-    .innerJoin(contacts, eq(locationContacts.contact_id, contacts.id))
-    .innerJoin(
-      locations,
-      and(
-        eq(locationContacts.location_id, locations.id),
-        eq(locations.status, 'published'),
-      ),
-    )
-    .orderBy(asc(contacts.name));
-
-  const byLocation: Record<
-    string,
-    Omit<(typeof rows)[number], 'location_id'>[]
-  > = {};
-  for (const { location_id, ...contact } of rows) {
-    (byLocation[location_id] ??= []).push(contact);
-  }
-  return byLocation;
+    .sort(
+      (a, b) => contactRank(loc.category, a) - contactRank(loc.category, b),
+    );
 }
 
 /** Editors with their account name/email, or null unless an editor. */

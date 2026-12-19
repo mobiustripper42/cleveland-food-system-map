@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { BackToList } from '@/components/locations/back-to-list';
 import EditLink from '@/components/locations/edit-link';
-import EditorSection from '@/components/locations/editor-section';
 import { StreamedContactForm } from '@/components/contact-form';
 import LocationDetails, {
   ContactList,
@@ -12,12 +11,13 @@ import LocationDetails, {
   detailClasses,
 } from '@/components/locations/location-details';
 import { LocationTabs } from '@/components/locations/location-tabs';
+import PrivateContacts from '@/components/locations/private-contacts';
 import { getContactFormProps } from '@/lib/contact-token';
 import { CONTENT_SECTIONS } from '@/lib/content-sections';
 import {
   getEditAccess,
-  getEditorContacts,
   getLocationContent,
+  getPrivateContacts,
   getPublishedLocations,
 } from '@/lib/db/queries';
 import { formatEstablished } from '@/lib/format';
@@ -162,6 +162,11 @@ export default async function LocationPage({ params }: { params: Params }) {
                 {location.contacts.length > 0 && (
                   <ContactList location={location} />
                 )}
+                {/* Streams in for editors and owners, like Edit above. */}
+                <PrivateContacts
+                  contacts={getPrivateContacts(location.id)}
+                  category={location.category}
+                />
                 <section aria-labelledby="message-heading">
                   <h2
                     id="message-heading"
@@ -179,11 +184,6 @@ export default async function LocationPage({ params }: { params: Params }) {
                     location={{ id: location.id, name: location.name }}
                   />
                 </section>
-                {/* Streams in for editors, like Edit above. */}
-                <EditorSection
-                  contacts={getEditorContacts()}
-                  locationId={location.id}
-                />
               </div>
             ),
           }}
