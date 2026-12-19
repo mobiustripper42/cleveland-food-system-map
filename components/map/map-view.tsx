@@ -12,12 +12,14 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 import { CATEGORY_GLYPH_SVG } from '@/components/locations/category-icon';
+import WardOutline from '@/components/map/ward-outline';
 import type { UserPosition } from '@/lib/geo';
 import {
   CATEGORY_COLORS,
   CATEGORY_LABELS,
   CATEGORY_ON_COLORS,
 } from '@/lib/locations';
+import { prefersReducedMotion } from '@/lib/reduced-motion';
 import type { Category, Location } from '@/lib/types';
 
 /** 44px map control (touch target), with a visible focus ring. */
@@ -56,9 +58,6 @@ const GEO_ERRORS: Record<number, string> = {
   2: 'Location unavailable',
   3: 'Location request timed out',
 };
-
-const prefersReducedMotion = () =>
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // One-shot fix via the Geolocation API (needs HTTPS or localhost). Shows a dot
 // plus accuracy radius; the position stays in the browser.
@@ -228,6 +227,22 @@ function TrackView({ view }: { view: React.RefObject<View> }) {
   return null;
 }
 
+// Leaflet only notices window resizes. The filter panel and "nearest" strip
+// also resize the map; unnoticed, its center and fitBounds are off.
+function TrackSize() {
+  const map = useMap();
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      // Zero while the page is hidden: not a real size.
+      if (entry.contentRect.width && entry.contentRect.height)
+        map.invalidateSize({ animate: false, pan: false });
+    });
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+  return null;
+}
+
 // Brings a selection into view when it isn't already (e.g. picked from the
 // "nearest" chip rather than by tapping its pin). A selection from the URL
 // (deep link, Back/Forward: `focusRequest` changes) also zooms in to it.
@@ -259,6 +274,8 @@ function PanToSelected({
 interface Props {
   locations: Location[];
   activeCategories: Category[];
+  /** Ward being filtered by: outlined and zoomed to. */
+  ward: number | null;
   selectedLocation: Location | null;
   /** Changes when a selection should zoom in (it came from the URL). */
   focusRequest: number;
@@ -270,6 +287,7 @@ interface Props {
 export default function MapView({
   locations,
   activeCategories,
+  ward,
   selectedLocation,
   focusRequest,
   onSelectLocation,
@@ -277,6 +295,7 @@ export default function MapView({
   onLocate,
 }: Props) {
   const instance = useFreshInstance();
+  const fittedWardRef = useRef<number | null>(null);
   const selectedId = selectedLocation?.id ?? null;
   // ~100 small DivIcons; rebuilt only when the list or selection changes.
   const icons = useMemo(
@@ -300,6 +319,7 @@ export default function MapView({
       aria-label="Map of Cleveland food resources. Use arrow keys to pan; Tab reaches each location."
     >
       <TrackView view={instance.view} />
+      <TrackSize />
       {/* Top-right: clear of the location panel, which opens on the left. */}
       <div className="absolute right-3 top-3 z-[1000] flex flex-col items-end gap-2">
         <ZoomControl />
@@ -310,6 +330,7 @@ export default function MapView({
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
       />
+      <WardOutline ward={ward} fittedWardRef={fittedWardRef} />
       {locations
         .filter(
           (loc) =>

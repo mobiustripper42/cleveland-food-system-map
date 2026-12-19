@@ -195,6 +195,7 @@ export default function MapClient({
         <MapView
           locations={filtered}
           activeCategories={activeCategories}
+          ward={advanced.ward}
           selectedLocation={selectedLocation}
           focusRequest={focusRequest}
           onSelectLocation={(l) => select(l.id)}

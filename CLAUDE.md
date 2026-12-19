@@ -46,7 +46,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── account/          # Signed-in users: contact info (own `contacts` row), passkeys
 │   └── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
 ├── components/           # shadcn components + contact-form (+ StreamedContactForm for prerendered pages), login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input; `content` prop = long-form toolbar: text size, rule, images + PDF links from Files), ui/rich-text/file-image-node (Lexical node for a library image)
-│   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar, advanced-filter (Filters button + panel: Sprout, plots, ward; map + list) — client-only, via MapClient
+│   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar, advanced-filter (Filters button + panel: Sprout, plots, ward; map + list), ward-outline (boundary of the filtered ward + zoom to fit) — client-only, via MapClient
 │   └── locations/        # location-details (header shared by map panel + detail page, plus ContentBody/ContactList; no hooks), location-tabs (detail page tabs), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit, in bordered sections Basics · Photo (edit only, saves on its own) · Location · Online), location-form (create), location-edit-form (edit), location-people (contacts + editors list, per-contact listing editor with live preview), contact-card (public contact block, shared), location-editor-tabs (the edit page's tabs; panels stay mounted), location-content-form (one content section's tab: editor + own Save), location-files (Files tab: upload queue, rename, delete), profile-photo-field + file-picker-dialog (photo = a pick from the library; the picker also serves the content editor, images or PDFs), edit-link (streams per-request edit access)
 ├── hooks/                # use-is-desktop (SSR-safe)
 ├── lib/
@@ -63,7 +63,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── address.ts        # street/city/state/zip helpers: formatAddress, parseOneLineAddress (client/server/scripts)
 │   ├── phone.ts          # normalizePhone — storage format for contact phones (client/server/scripts)
 │   ├── geocode.ts        # US Census geocoder (free, no key) + Cleveland bbox check — form lookup + import-kml
-│   ├── wards.ts          # wardAt/wardFor — council ward from lat/lng (point-in-polygon over wards-data.ts, generated, 2026 15-ward map; server/scripts only)
+│   ├── wards.ts          # wardAt/wardFor — council ward from lat/lng (point-in-polygon over wards-data.ts, generated, 2026 15-ward map; server/scripts only — the client loads wards-data only by dynamic import, in map/ward-outline)
 │   ├── files.ts          # location file kinds, accepted types, size limits, names, R2 key prefix (client + server)
 │   ├── upload-client.ts  # browser upload: scale images, XHR PUT with progress, startUpload/finishUpload
 │   ├── r2.ts             # Cloudflare R2 (aws4fetch, server-only): presigned PUT, HEAD, list, delete, prefix sweep
