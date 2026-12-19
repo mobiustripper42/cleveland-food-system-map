@@ -2,7 +2,8 @@
  * Cleveland council ward for a point, from the bundled 2026 boundaries
  * (lib/wards-data.ts). Server and scripts only: no `server-only` (Node
  * scripts import it) and no `@/` imports, but keep it out of client code —
- * the data is ~130 KB.
+ * the data is ~130 KB. The map's ward outline (components/map/ward-outline.tsx)
+ * loads wards-data itself, only via dynamic import.
  */
 import { WARDS } from './wards-data.ts';
 
