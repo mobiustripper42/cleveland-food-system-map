@@ -295,7 +295,7 @@ Open items from the Dec 2026 review:
 
 - All feature work on `dev` branch
 - PR to `main` — even solo
-- Every PR gets code review agent comment before merge
+- Every PR gets a code review before merge (no automated reviewer right now — the GitHub Actions one was removed; a replacement is planned)
 - Reference issue numbers in commits: `fixes #12`
 - Pull before every session — non-negotiable
 - CLAUDE.md gets updated at the start of each new phase
@@ -315,12 +315,6 @@ Open items from the Dec 2026 review:
 ---
 
 ## Agent Notes
-
-### Code Review Agent
-
-Runs on every PR via GitHub Actions. Posts review as a PR comment.
-Workflow file: `.github/workflows/code-review.yml`
-Focus: TypeScript correctness, security (no exposed keys), missing `isEditor`/`canEditLocation` checks before writes, mobile layout issues.
 
 ### KML Import Validation Agent
 
