@@ -5,7 +5,11 @@ import {
   asc,
   desc,
   eq,
+  gte,
   inArray,
+  isNull,
+  lt,
+  or,
   ne,
   type SQL,
   sql,
@@ -34,6 +38,7 @@ import { db, type Tx } from './index';
 import {
   contacts,
   editors,
+  events,
   locationContacts,
   locationFiles,
   locationOwners,
@@ -131,12 +136,43 @@ export function toEditorFile({
   };
 }
 
-/** File id → labels of the content sections whose stored HTML references it. */
-function fileUses(sections: Record<ContentSection, string | null>) {
+/**
+ * A location's library as sanitizeContent needs it, with public URLs (the
+ * 'store' pass recognizes the editor's PDF links by URL). In a write's
+ * transaction; the caller checks access.
+ */
+export async function contentLibrary(tx: Tx, locationId: string) {
+  const rows = await tx
+    .select({
+      id: locationFiles.id,
+      kind: locationFiles.kind,
+      name: locationFiles.name,
+      path: locationFiles.path,
+      width: locationFiles.width,
+      height: locationFiles.height,
+    })
+    .from(locationFiles)
+    .where(eq(locationFiles.location_id, locationId));
+  return rows.map(({ path, ...f }) => ({ ...f, url: publicFileUrl(path) }));
+}
+
+/**
+ * File id → labels of the content sections (and events) whose stored HTML
+ * references it.
+ */
+function fileUses(
+  sections: Record<ContentSection, string | null>,
+  eventRows: { title: string; description: string | null }[] = [],
+) {
   const uses: Record<string, string[]> = {};
   for (const section of CONTENT_SECTIONS) {
     for (const id of contentFileIds(sections[section])) {
       (uses[id] ??= []).push(CONTENT_SECTION_LABELS[section]);
+    }
+  }
+  for (const e of eventRows) {
+    for (const id of new Set(contentFileIds(e.description))) {
+      (uses[id] ??= []).push(`Event: ${e.title}`);
     }
   }
   return uses;
@@ -273,6 +309,175 @@ export async function getLocationContent(id: string) {
     about: sanitizeContent(row.about, files, 'render'),
     history: sanitizeContent(row.history, files, 'render'),
   };
+}
+
+/** Expire with updateTag() after any event write. */
+export const EVENTS_TAG = 'events';
+
+/** postgres-js timestamptz text ('2026-06-07 13:00:00+00') → ISO. */
+const iso = (t: string) => new Date(t).toISOString();
+
+const publicEventColumns = {
+  id: events.id,
+  title: events.title,
+  description: events.description,
+  starts_at: events.starts_at,
+  ends_at: events.ends_at,
+  cancelled: events.cancelled,
+  location_id: events.location_id,
+  location_name: locations.name,
+  location_category: locations.category,
+};
+
+type PublicEventRow = {
+  id: string;
+  title: string;
+  description: string | null;
+  starts_at: string;
+  ends_at: string;
+  cancelled: boolean;
+  location_id: string | null;
+  location_name: string | null;
+  location_category: Category | null;
+};
+
+/**
+ * Event rows → public shape: ISO times, descriptions rendered against each
+ * location's library (site-wide events have none). One library query.
+ */
+async function renderPublicEvents(rows: PublicEventRow[]) {
+  const ids = [
+    ...new Set(rows.flatMap((r) => (r.location_id ? [r.location_id] : []))),
+  ];
+  const fileRows = ids.length
+    ? await db
+        .select({ ...libraryColumns, location_id: locationFiles.location_id })
+        .from(locationFiles)
+        .where(inArray(locationFiles.location_id, ids))
+    : [];
+  const filesBy = new Map<string, ReturnType<typeof toEditorFile>[]>();
+  for (const { location_id, ...f } of fileRows) {
+    let list = filesBy.get(location_id);
+    if (!list) filesBy.set(location_id, (list = []));
+    list.push(toEditorFile(f));
+  }
+  return rows.map(
+    ({ location_id, location_name, location_category, ...e }) => ({
+      ...e,
+      starts_at: iso(e.starts_at),
+      ends_at: iso(e.ends_at),
+      description: sanitizeContent(
+        e.description,
+        location_id ? (filesBy.get(location_id) ?? []) : [],
+        'render',
+      ),
+      location:
+        location_id && location_name && location_category
+          ? {
+              id: location_id,
+              name: location_name,
+              category: location_category,
+            }
+          : null,
+    }),
+  );
+}
+
+/** Events on published locations, plus site-wide ones (no location). */
+const publicEventScope = or(
+  isNull(events.location_id),
+  eq(locations.status, 'published'),
+)!;
+
+/**
+ * Upcoming and in-progress events (not yet ended), soonest first, for
+ * /events. Public: published locations' and site-wide events only.
+ */
+export async function getUpcomingEvents() {
+  'use cache';
+  cacheLife('hours');
+  cacheTag(EVENTS_TAG, LOCATIONS_TAG);
+  const rows = await db
+    .select(publicEventColumns)
+    .from(events)
+    .leftJoin(locations, eq(events.location_id, locations.id))
+    .where(and(publicEventScope, gte(events.ends_at, sql`now()`)))
+    .orderBy(asc(events.starts_at), asc(events.id));
+  return renderPublicEvents(rows);
+}
+
+/**
+ * A published location's events: upcoming (soonest first) and the latest
+ * past ones (newest first). Public; empty for anything unpublished.
+ */
+export async function getLocationEvents(id: string) {
+  'use cache';
+  cacheLife('hours');
+  cacheTag(EVENTS_TAG, LOCATIONS_TAG);
+  const scope = and(
+    eq(events.location_id, id),
+    eq(locations.status, 'published'),
+  );
+  const [upcoming, past] = await Promise.all([
+    db
+      .select(publicEventColumns)
+      .from(events)
+      .innerJoin(locations, eq(events.location_id, locations.id))
+      .where(and(scope, gte(events.ends_at, sql`now()`)))
+      .orderBy(asc(events.starts_at), asc(events.id)),
+    db
+      .select(publicEventColumns)
+      .from(events)
+      .innerJoin(locations, eq(events.location_id, locations.id))
+      .where(and(scope, lt(events.ends_at, sql`now()`)))
+      .orderBy(desc(events.starts_at), desc(events.id))
+      .limit(10),
+  ]);
+  const rendered = await renderPublicEvents([...upcoming, ...past]);
+  return {
+    upcoming: rendered.slice(0, upcoming.length),
+    past: rendered.slice(upcoming.length),
+  };
+}
+
+const editorEventColumns = {
+  id: events.id,
+  title: events.title,
+  description: events.description,
+  starts_at: events.starts_at,
+  ends_at: events.ends_at,
+  cancelled: events.cancelled,
+};
+
+/** Event rows for the editor: ISO times, description rendered (caller checks access). */
+function toEditorEvents(
+  rows: {
+    id: string;
+    title: string;
+    description: string | null;
+    starts_at: string;
+    ends_at: string;
+    cancelled: boolean;
+  }[],
+  files: ReturnType<typeof toEditorFile>[],
+) {
+  return rows.map((e) => ({
+    ...e,
+    starts_at: iso(e.starts_at),
+    ends_at: iso(e.ends_at),
+    description: sanitizeContent(e.description, files, 'render'),
+  }));
+}
+
+/** Site-wide events (no location), newest first. Editors only, else null. */
+export async function getSiteEventsForEdit() {
+  if (!(await isEditor())) return null;
+  const rows = await db
+    .select(editorEventColumns)
+    .from(events)
+    .where(isNull(events.location_id))
+    .orderBy(desc(events.starts_at), desc(events.id));
+  return toEditorEvents(rows, []);
 }
 
 /**
@@ -563,7 +768,7 @@ export async function getLocationForEdit(id: string) {
   if (!session || !(await canEditLocation(id))) return null;
   const editor = await isEditor();
 
-  const [[row], fileRows, contactRows] = await Promise.all([
+  const [[row], fileRows, contactRows, eventRows] = await Promise.all([
     db
       .select({
         id: locations.id,
@@ -614,6 +819,11 @@ export async function getLocationForEdit(id: string) {
       .from(locationContacts)
       .innerJoin(contacts, eq(locationContacts.contact_id, contacts.id))
       .where(eq(locationContacts.location_id, id)),
+    db
+      .select(editorEventColumns)
+      .from(events)
+      .where(eq(events.location_id, id))
+      .orderBy(desc(events.starts_at), desc(events.id)),
   ]);
   if (!row) return null;
 
@@ -636,7 +846,10 @@ export async function getLocationForEdit(id: string) {
       about: sanitizeContent(about, files, 'render'),
       history: sanitizeContent(history, files, 'render'),
     },
-    fileUses: fileUses({ about, history }),
+    fileUses: fileUses({ about, history }, eventRows),
+    events: toEditorEvents(eventRows, files),
+    // Splits upcoming from past the same way on server and client.
+    now: new Date().toISOString(),
     files,
     profileFileId: profile_file_id,
     fileLimits: getFileLimits(),

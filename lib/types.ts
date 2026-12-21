@@ -2,6 +2,7 @@ import type { locationCategory } from '@/lib/db/schema';
 import type {
   getEditAccess,
   getLocationForEdit,
+  getUpcomingEvents,
   getPrivateContacts,
   getPublishedLocations,
 } from '@/lib/db/queries';
@@ -29,3 +30,8 @@ export type EditableLocation = NonNullable<
 export type LocationPerson = EditableLocation['people'][number];
 /** One file in a location's library, as the editor UI receives it. */
 export type EditorFile = EditableLocation['files'][number];
+
+/** An event as the public sees it (getUpcomingEvents, getLocationEvents). */
+export type PublicEvent = Awaited<ReturnType<typeof getUpcomingEvents>>[number];
+/** An event as the editor receives it: description rendered, no location. */
+export type EditorEvent = EditableLocation['events'][number];

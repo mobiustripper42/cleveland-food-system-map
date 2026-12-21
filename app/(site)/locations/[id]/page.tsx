@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { BackToList } from '@/components/locations/back-to-list';
 import EditLink from '@/components/locations/edit-link';
 import { StreamedContactForm } from '@/components/contact-form';
+import { LocationEventList } from '@/components/events/event-item';
 import LocationDetails, {
   ContactList,
   ContentBody,
@@ -17,6 +18,7 @@ import { CONTENT_SECTIONS } from '@/lib/content-sections';
 import {
   getEditAccess,
   getLocationContent,
+  getLocationEvents,
   getPrivateContacts,
   getPublishedLocations,
 } from '@/lib/db/queries';
@@ -67,9 +69,10 @@ export async function generateMetadata({
 
 export default async function LocationPage({ params }: { params: Params }) {
   const id = (await params).id;
-  const [location, content] = await Promise.all([
+  const [location, content, events] = await Promise.all([
     getLocation(id),
     getLocationContent(id),
+    getLocationEvents(id),
   ]);
   if (!location) notFound();
 
@@ -147,6 +150,7 @@ export default async function LocationPage({ params }: { params: Params }) {
       />
       <div className="px-4 pb-8">
         <LocationTabs
+          counts={{ events: { n: events.upcoming.length, label: 'upcoming' } }}
           panels={{
             ...Object.fromEntries(
               CONTENT_SECTIONS.flatMap((section) => {
@@ -156,6 +160,17 @@ export default async function LocationPage({ params }: { params: Params }) {
                   : [];
               }),
             ),
+            // Only when it has events, like the content sections.
+            ...(events.upcoming.length || events.past.length
+              ? {
+                  events: (
+                    <LocationEventList
+                      upcoming={events.upcoming}
+                      past={events.past}
+                    />
+                  ),
+                }
+              : {}),
             contact: (
               <div className="flex flex-col gap-6">
                 {/* No heading: the Contact tab already names it. */}

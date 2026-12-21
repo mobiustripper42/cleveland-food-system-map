@@ -4,6 +4,7 @@ import { CONTENT_SECTIONS } from './content-sections';
 export const EDITOR_TABS = [
   'details',
   ...CONTENT_SECTIONS,
+  'events',
   'files',
   'people',
 ] as const;

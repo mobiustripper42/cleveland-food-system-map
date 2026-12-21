@@ -2,17 +2,20 @@
 
 import { eq } from 'drizzle-orm';
 import { refresh, updateTag } from 'next/cache';
-import { asUser, type Tx } from '@/lib/db';
+import { asUser } from '@/lib/db';
 import { pgCode } from '@/lib/db/errors';
-import { canEditLocation, LOCATIONS_TAG } from '@/lib/db/queries';
-import { locationFiles, locations } from '@/lib/db/schema';
+import {
+  canEditLocation,
+  contentLibrary,
+  LOCATIONS_TAG,
+} from '@/lib/db/queries';
+import { locations } from '@/lib/db/schema';
 import {
   CONTENT_MAX_HTML,
   CONTENT_SECTION_LABELS,
   type ContentSection,
   isContentSection,
 } from '@/lib/content-sections';
-import { publicFileUrl } from '@/lib/r2';
 import { sanitizeContent } from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
 
@@ -51,30 +54,15 @@ export async function previewLocationContent(
   if (typeof raw !== 'string' || raw.length > CONTENT_MAX_HTML) {
     return { status: 'error', message: 'Too long to preview.' };
   }
-  const files = (
-    await asUser(session.user.id, (tx) => libraryFiles(tx, locationId))
-  ).map(({ path, ...f }) => ({ ...f, url: publicFileUrl(path) }));
+  const files = await asUser(session.user.id, (tx) =>
+    contentLibrary(tx, locationId),
+  );
   const stored = sanitizeContent(raw, files, 'store') ?? '';
   return {
     status: 'ok',
     stored,
     rendered: sanitizeContent(stored, files, 'render') ?? '',
   };
-}
-
-/** The location's library, as sanitizeContent needs it (caller checks access). */
-function libraryFiles(tx: Tx, locationId: string) {
-  return tx
-    .select({
-      id: locationFiles.id,
-      kind: locationFiles.kind,
-      name: locationFiles.name,
-      path: locationFiles.path,
-      width: locationFiles.width,
-      height: locationFiles.height,
-    })
-    .from(locationFiles)
-    .where(eq(locationFiles.location_id, locationId));
 }
 
 /**
@@ -110,11 +98,10 @@ export async function saveLocationContent(
 
   try {
     const updated = await asUser(session.user.id, async (tx) => {
-      const files = await libraryFiles(tx, locationId);
       // URLs only to recognize the editor's PDF links; 'store' writes ids.
       const html = sanitizeContent(
         raw,
-        files.map(({ path, ...f }) => ({ ...f, url: publicFileUrl(path) })),
+        await contentLibrary(tx, locationId),
         'store',
       );
       return tx

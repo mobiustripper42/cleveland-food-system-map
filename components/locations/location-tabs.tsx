@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, History, Mail } from 'lucide-react';
+import { BookOpen, CalendarDays, History, Mail } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CONTENT_SECTION_LABELS } from '@/lib/content-sections';
@@ -13,11 +13,13 @@ import {
 const ICONS: Record<LocationTab, typeof Mail> = {
   about: BookOpen,
   history: History,
+  events: CalendarDays,
   contact: Mail,
 };
 
 const LABELS: Record<LocationTab, string> = {
   ...CONTENT_SECTION_LABELS,
+  events: 'Events',
   contact: 'Contact',
 };
 
@@ -29,8 +31,11 @@ const LABELS: Record<LocationTab, string> = {
  */
 export function LocationTabs({
   panels,
+  counts = {},
 }: {
   panels: Partial<Record<LocationTab, ReactNode>>;
+  /** A badge after the label (e.g. upcoming events); hidden when 0. */
+  counts?: Partial<Record<LocationTab, { n: number; label: string }>>;
 }) {
   const tabs = LOCATION_TABS.filter((t) => panels[t] != null);
   const first = tabs[0];
@@ -71,6 +76,13 @@ export function LocationTabs({
             <TabsTrigger key={t} value={t}>
               <Icon aria-hidden className="size-4 shrink-0" />
               {LABELS[t]}
+              {!!counts[t]?.n && (
+                // Same badge as the editor's tab counts.
+                <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">
+                  {counts[t].n}
+                  <span className="sr-only"> {counts[t].label}</span>
+                </span>
+              )}
             </TabsTrigger>
           );
         })}

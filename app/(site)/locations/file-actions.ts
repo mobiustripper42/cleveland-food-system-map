@@ -4,8 +4,13 @@ import { and, eq, sql } from 'drizzle-orm';
 import { refresh, updateTag } from 'next/cache';
 import { asUser, db, type Tx } from '@/lib/db';
 import { pgCode } from '@/lib/db/errors';
-import { canEditLocation, LOCATIONS_TAG, toEditorFile } from '@/lib/db/queries';
-import { locationFiles, locations } from '@/lib/db/schema';
+import {
+  canEditLocation,
+  EVENTS_TAG,
+  LOCATIONS_TAG,
+  toEditorFile,
+} from '@/lib/db/queries';
+import { events, locationFiles, locations } from '@/lib/db/schema';
 import {
   cleanFileName,
   DOCUMENT_TYPE,
@@ -381,6 +386,10 @@ export async function deleteFile(
       })
       .from(locations)
       .where(eq(locations.id, locationId));
+    const eventRows = await tx
+      .select({ description: events.description })
+      .from(events)
+      .where(eq(events.location_id, locationId));
     const removed = await tx
       .delete(locationFiles)
       .where(
@@ -401,6 +410,10 @@ export async function deleteFile(
         loc?.profile_file_id === fileId ||
         contentFileIds(loc?.about).includes(fileId) ||
         contentFileIds(loc?.history).includes(fileId),
+      // An event description showing it.
+      events: eventRows.some((e) =>
+        contentFileIds(e.description).includes(fileId),
+      ),
     };
   });
   const [file] = result.removed;
@@ -408,6 +421,7 @@ export async function deleteFile(
 
   await sweepLibrary(locationId, fileKeys(file));
   if (result.public) updateTag(LOCATIONS_TAG);
+  if (result.events) updateTag(EVENTS_TAG);
   refresh();
   return { status: 'done', message: `Deleted “${file.name}”.` };
 }
