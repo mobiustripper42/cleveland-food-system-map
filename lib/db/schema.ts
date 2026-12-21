@@ -269,6 +269,44 @@ export const marketSchedules = pgTable(
   ],
 );
 
+// One-off happenings (a cleanup, a training). Public once saved, if the
+// location is published. location_id null = a site-wide event: editor-only
+// (the app checks; the events_site_editor_only trigger rejects a non-editor
+// inside asUser). Editors and the location's owners edit the rest; hard
+// deletes are fine. `description` is stored like locations.about (sanitized
+// HTML, library files by data-file-id). Times are instants; the app reads and
+// shows them in Cleveland time (lib/events.ts).
+export const events = pgTable(
+  'events',
+  {
+    id: ksuidPk(),
+    location_id: text('location_id').references(() => locations.id, {
+      onDelete: 'cascade',
+    }),
+    title: text('title').notNull(),
+    description: text('description'),
+    starts_at: timestamp('starts_at', {
+      withTimezone: true,
+      mode: 'string',
+    }).notNull(),
+    ends_at: timestamp('ends_at', {
+      withTimezone: true,
+      mode: 'string',
+    }).notNull(),
+    cancelled: boolean('cancelled').notNull().default(false),
+    ...audit,
+  },
+  (t) => [
+    index('events_starts_at_idx').on(t.starts_at),
+    index('events_location_id_starts_at_idx').on(t.location_id, t.starts_at),
+    check(
+      'events_title_length',
+      sql`char_length(btrim(${t.title})) between 1 and 120`,
+    ),
+    check('events_time_order', sql`${t.ends_at} >= ${t.starts_at}`),
+  ],
+);
+
 // Manager PII: editors, the contact's own user, and owners of a linked
 // location (getPrivateContacts, getLocationForEdit). Owners may edit a contact
 // only while it's unclaimed and every location it's on is theirs

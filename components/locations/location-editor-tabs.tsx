@@ -1,6 +1,14 @@
 'use client';
 
-import { BookOpen, FileText, History, Images, Users } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarDays,
+  FileText,
+  History,
+  Images,
+  Users,
+} from 'lucide-react';
+import { EventManager } from '@/components/events/event-manager';
 import { useState } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -20,6 +28,7 @@ const ICONS: Record<EditorTab, typeof FileText> = {
   details: FileText,
   about: BookOpen,
   history: History,
+  events: CalendarDays,
   files: Images,
   people: Users,
 };
@@ -45,6 +54,8 @@ export function LocationEditorTabs({
     fileLimits,
     editor,
     people,
+    events,
+    now,
   } = data;
   const [tab, setTab] = useState<EditorTab>(initialTab);
   const [dirty, setDirty] = useState<Partial<Record<EditorTab, boolean>>>({});
@@ -70,10 +81,13 @@ export function LocationEditorTabs({
   const labels: Record<EditorTab, string> = {
     details: 'Details',
     ...CONTENT_SECTION_LABELS,
+    events: 'Events',
     files: 'Files',
     people: editor ? 'People' : 'Contacts',
   };
   const counts: Partial<Record<EditorTab, number>> = {
+    // Upcoming only, like the public Events tab (same `now` as EventManager).
+    events: events.filter((e) => e.ends_at >= now).length,
     files: files.length,
     people: people.length,
   };
@@ -83,7 +97,7 @@ export function LocationEditorTabs({
       {/* Sticky so switching is one tap away from anywhere in a long form. */}
       <TabsList
         aria-label="Edit sections"
-        className="sticky top-0 z-10 grid grid-cols-5 bg-background md:flex"
+        className="sticky top-0 z-10 grid grid-cols-3 bg-background sm:grid-cols-6 md:flex"
       >
         {EDITOR_TABS.map((t) => {
           const Icon = ICONS[t];
@@ -151,6 +165,17 @@ export function LocationEditorTabs({
           />
         </TabsContent>
       ))}
+
+      <TabsContent value="events" forceMount>
+        <EventManager
+          locationId={location.id}
+          events={events}
+          files={files}
+          limits={fileLimits}
+          now={now}
+          onDirtyChange={markDirty.events}
+        />
+      </TabsContent>
 
       <TabsContent value="files" forceMount>
         <LocationFiles

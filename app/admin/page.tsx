@@ -40,6 +40,11 @@ async function AdminLinks() {
           about: 'Who can use these admin tools.',
         },
         {
+          href: '/admin/events',
+          title: 'Citywide events',
+          about: 'Events not tied to one location.',
+        },
+        {
           href: '/locations/new',
           title: 'New location',
           about: 'Add a garden, farm, or market.',

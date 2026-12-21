@@ -10,6 +10,7 @@ function isPublic(pathname: string) {
     pathname === '/login' ||
     pathname === '/locations' ||
     pathname === '/contact' ||
+    pathname === '/events' ||
     // /locations/new and /locations/<id>/edit need a session: let them fall
     // through to the cookie check.
     (pathname.startsWith('/locations/') &&

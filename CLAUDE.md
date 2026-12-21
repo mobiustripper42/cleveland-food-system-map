@@ -38,15 +38,17 @@ Lightweight admin UI for 2–5 authorized editors.
 ├── app/                  # Next.js App Router routes
 │   ├── layout.tsx        # Root layout + site metadata; icon.svg = favicon
 │   ├── (site)/           # Home `/`: layout.tsx = nav + top/footer site sections; page.tsx (server, Drizzle) → MapClient.tsx ('use client'). `/map` 308s here; `/?location=<id>` opens that panel
-│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD; tabs About · History · Contact, `#tab` deep-links, lib/location-tabs.ts; Contact = public contacts + streamed contact form); [id]/edit/ = edit page (editors + that location's owners), tabbed Details · About · History · Files · People (`?tab=`, lib/editor-tabs.ts; one tab per content section); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = library upload/rename/delete + set profile photo, content-actions.ts = save a content section (About, History)
+│   │   └── locations/    # Public browse: page.tsx (tiles/list, category + name filter, URL state via lib/browse.ts); [id]/ = per-location page (prerendered, metadata, JSON-LD; tabs About · History · Events · Contact, `#tab` deep-links, lib/location-tabs.ts; Contact = public contacts + streamed contact form); [id]/edit/ = edit page (editors + that location's owners), tabbed Details · About · History · Events · Files · People (`?tab=`, lib/editor-tabs.ts; one tab per content section); new/ = editor-only create (button on the list), actions.ts = location server actions (asUser), people-actions.ts = contacts/owners on a location, file-actions.ts = library upload/rename/delete + set profile photo, content-actions.ts = save a content section (About, History)
+│   │   └── events/       # Public `/events` (upcoming + in-progress, grouped by month, JSON-LD Event); actions.ts = save/cancel/delete an event (location or site-wide)
 │   │   └── contact/      # General contact form `/contact` (to editors); actions.ts also serves a location's Contact tab (primary contact, else editors). `/contact?location=<id>` redirects to `/locations/<id>#contact`. Email only, nothing stored
 │   ├── sitemap.ts, robots.ts # / + /locations + every published /locations/<id>
-│   ├── admin/            # Editors only: index of admin tools; sections/ (site_sections HTML), editors/ (add/remove editors) — server actions via asUser
+│   ├── admin/            # Editors only: index of admin tools; sections/ (site_sections HTML), editors/ (add/remove editors), events/ (citywide events) — server actions via asUser
 │   ├── login/            # Sign-in / sign-up page (email code default, passkey, password, Google, Facebook)
 │   ├── account/          # Signed-in users: contact info (own `contacts` row), passkeys
 │   └── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
-├── components/           # shadcn components + contact-form (+ StreamedContactForm for prerendered pages), login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input; `content` prop = long-form toolbar: text size, rule, images + PDF links from Files), ui/rich-text/file-image-node (Lexical node for a library image)
+├── components/           # shadcn components + contact-form (+ StreamedContactForm for prerendered pages), login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input; `content` prop = long-form toolbar: text size, rule, images + PDF links from Files), ui/rich-text/file-image-node (Lexical node for a library image), ui/calendar + ui/date-picker + ui/popover (react-day-picker month grid, no weekend tint; never native date/datetime inputs — Chrome's popup tints weekends red)
 │   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar, advanced-filter (Filters button + panel: Sprout, plots, ward; map + list), ward-outline (boundary of the filtered ward + zoom to fit) — client-only, via MapClient
+│   ├── events/           # event-item (one event + LocationEventList; no hooks), event-manager (editor list: add/edit/cancel/delete, inline form), event-form, event-when-fields (date picker + 15-min start/end selects, multi-day toggle; posts starts_at/ends_at Cleveland time)
 │   └── locations/        # location-details (header shared by map panel + detail page, plus ContentBody/ContactList; no hooks), location-tabs (detail page tabs), location-tile (tile/row), locations-browser, location-fields (inputs shared by create + edit, in bordered sections Basics · Photo (edit only, saves on its own) · Location · Online), location-form (create), location-edit-form (edit), location-people (People tab: people-table; person-dialog = Add a contact / Edit buttons + their dialogs; person-form = the one add/edit form, details first, with live preview), private-contacts (non-public contact info on the detail page, editors + owners), contact-card (public contact block, shared), location-editor-tabs (the edit page's tabs; panels stay mounted), location-content-form (one content section's tab: editor + own Save), location-files (Files tab: upload queue, rename, delete), profile-photo-field + file-picker-dialog (photo = a pick from the library; the picker also serves the content editor, images or PDFs), edit-link (streams per-request edit access)
 ├── hooks/                # use-is-desktop (SSR-safe)
 ├── lib/
@@ -55,6 +57,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── db/               # Drizzle: schema.ts, auth-schema.ts (BetterAuth tables), index.ts (server-only client), queries.ts, users.ts, contacts.ts (contact ↔ user linking)
 │   ├── sections.ts       # SECTION_KEYS for site_sections (server-only)
 │   ├── rich-text.ts      # sanitize-html allowlists per use (`section`, `location`), sanitizeContent/contentPlainText for content sections, extractLinks (server-only)
+│   ├── events.ts         # EVENT_LIMITS, parseEventForm, Cleveland-time datetime-local ⇄ ISO (localInputToIso, isoToLocalInput, clevelandDay) (client + server)
 │   ├── content-sections.ts # location content sections (`about`, `history`): labels, help, text sizes, max length (client + server)
 │   ├── locations.ts      # CATEGORIES, category labels/colors, status labels + parseLocationForm (shared client/server validation)
 │   ├── format.ts         # schedule/time/phone formatters, directionsUrl
@@ -107,6 +110,7 @@ Pre-baseline history sits in `drizzle-archive/` (Supabase-only, never run).
 | `location_contacts`                                     | locations ↔ contacts (many-to-many) + the listing: `is_primary` (one per location; what it shares, name included, shows on the map), `role` (garden roles; null elsewhere), `public_name`, `show_name/email/phone` (all off by default) |
 | `location_files`                                        | A location's file library in R2: `kind` (`image \| document`), `name` (friendly, 1–100, the only updatable column), `path`/`thumb_path` = R2 keys. Editors + owners insert/rename/delete. `locations.profile_file_id` points at one (composite FK, same location, SET NULL on delete) |
 | `location_owners`                                       | locations ↔ BetterAuth `user` — non-editors who may edit that location's content (not status). Managed on `/locations/<id>/edit` (People) |
+| `events`                                                | One-off events: `title`, `description` (rich text, stored like `about`), `starts_at`/`ends_at` (timestamptz, end ≥ start), `cancelled` (stays listed, flagged). `location_id` null = site-wide (editor-only, `events_site_editor_only` trigger). Public once saved if the location is published; hard deletes OK |
 | `site_sections`                                         | Editor HTML per page slot (`key` PK: `top`, `footer`). Public read; sanitized on save and render. No delete — empty hides           |
 | `editors`                                               | Allowlist of BetterAuth `user` ids — managed at `/admin/editors` or `npm run add-editor -- <email>`                                 |
 | `user`, `session`, `account`, `verification`, `passkey` | BetterAuth tables (`lib/db/auth-schema.ts`, camelCase TS keys). Server only — never reach a page or the client |
@@ -127,6 +131,8 @@ Authorization (app-enforced — no RLS, no DB roles; SiteGround can't `CREATE RO
   `status` or `sprout` (the app drops them; the `locations_status_editor_only` / `locations_sprout_editor_only` triggers
   reject them too — an owner may only clear `sprout` by moving the location out of `garden`). They edit a contact's details only if
   it's unclaimed and every location it's on is theirs (`ownsAllContactLocations` in queries.ts, `mayEdit` in people-actions)
+- Events: editors + that location's owners add/edit/cancel/delete a location's events (`authorize()` in events/actions.ts;
+  writes re-check the event's `location_id`). Site-wide events (`location_id` null) are editors only
 - Signed-in users: their own contact (`where user_id = them`) on `/account`
 - Nobody deletes `locations` — archive instead. Signed in ≠ editor: OAuth lets anyone create a user
 - Triggers key on `public.current_user_id()` (the `app.user_id` that `asUser()` sets): `set_audit_fields` records `*_by`;
@@ -247,6 +253,11 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   `finishUpload` HEAD-checks the objects and inserts the row. `sweepLibrary` (file-actions.ts) clears abandoned uploads
   older than 15 min, keeping every key the DB references — never call `sweepPrefix` on a library prefix without that
   `keep` list. Never delete a `location_files` row without deleting its objects
+- Events (`lib/events.ts`): times are instants shown and entered in Cleveland time (`America/New_York`, explicit everywhere —
+  never the server's or viewer's zone). Descriptions follow the content-section file rules (`contentLibrary` + `sanitizeContent`;
+  site-wide events have no library). Public queries (`getUpcomingEvents`, `getLocationEvents`) cache hourly under `EVENTS_TAG` +
+  `LOCATIONS_TAG`, so an ended event can linger up to an hour; event writes `updateTag(EVENTS_TAG)`. A file used in an event
+  description shows as "Event: <title>" in the Files tab
 - Public contacts: a contact is private unless its `location_contacts.show_*` flags say otherwise. `selectLocations`
   (`lib/db/queries.ts`) picks only the shared values in SQL — never select contact ids or unshared fields for the public.
   Roles/labels live in `lib/locations.ts` (`roleOptions`, `contactLabel`, `contactRank`). People actions and

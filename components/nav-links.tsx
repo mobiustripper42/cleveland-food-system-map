@@ -7,12 +7,13 @@ import { Suspense } from 'react';
 const LINKS = [
   { href: '/', label: 'Map' },
   { href: '/locations', label: 'All locations' },
+  { href: '/events', label: 'Events' },
   { href: '/contact', label: 'Contact' },
 ];
 
 function Links({ pathname }: { pathname: string | null }) {
   return (
-    <div className="flex items-center gap-x-4">
+    <div className="flex flex-wrap items-center gap-x-4">
       {LINKS.map(({ href, label }) => {
         const current =
           pathname !== null &&

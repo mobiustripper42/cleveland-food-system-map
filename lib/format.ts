@@ -1,4 +1,5 @@
 /** Display formatters for location data. Client + server safe. */
+import { clevelandDay, EVENT_TIME_ZONE } from '@/lib/events';
 import type { Location, MarketSchedule } from '@/lib/types';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -66,4 +67,61 @@ export function directionsUrl(location: Location): string | null {
       : location.address;
   if (!destination) return null;
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`;
+}
+
+const eventDay = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  timeZone: EVENT_TIME_ZONE,
+});
+const eventDayYear = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: EVENT_TIME_ZONE,
+});
+const eventClock = new Intl.DateTimeFormat('en-US', {
+  hour: 'numeric',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: EVENT_TIME_ZONE,
+});
+
+/** ISO instant → '9 AM' / '12:30 PM' in Cleveland. */
+function eventTime(iso: string): string {
+  return formatTime(eventClock.format(new Date(iso)));
+}
+
+/**
+ * 'Sat, Jun 7 · 9 AM–12 PM', or 'Sat, Jun 7, 9 AM – Sun, Jun 8, 5 PM' across
+ * days; `withYear` adds the year. Cleveland time throughout.
+ */
+export function formatEventWhen(
+  starts: string,
+  ends: string,
+  withYear = false,
+): string {
+  const fmt = withYear ? eventDayYear : eventDay;
+  const day = (iso: string) => fmt.format(new Date(iso));
+  if (clevelandDay(starts) === clevelandDay(ends)) {
+    const time =
+      starts === ends
+        ? eventTime(starts)
+        : `${eventTime(starts)}–${eventTime(ends)}`;
+    return `${day(starts)} · ${time}`;
+  }
+  return `${day(starts)}, ${eventTime(starts)} – ${day(ends)}, ${eventTime(ends)}`;
+}
+
+const eventMonth = new Intl.DateTimeFormat('en-US', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: EVENT_TIME_ZONE,
+});
+
+/** 'June 2026' for the Cleveland month an instant falls in. */
+export function formatEventMonth(iso: string): string {
+  return eventMonth.format(new Date(iso));
 }
