@@ -28,7 +28,11 @@ export async function GET(request: Request) {
   let updated = 0;
   let removed = 0;
   for (const id of ids) {
-    const r = await syncLocation(id);
+    // One location's failure (even a DB error) mustn't stop the rest.
+    const r = await syncLocation(id).catch((err: unknown) => {
+      console.error('Eventbrite sync failed', id, err);
+      return { ok: false as const, error: 'Unexpected error; see the logs.' };
+    });
     if (!r.ok) {
       failed.push({ id, error: r.error });
       continue;

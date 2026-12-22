@@ -46,9 +46,18 @@ type EbEvent = {
   status?: string | null;
   listed?: boolean | null;
   is_series_parent?: boolean | null;
+  organizer_id?: string | null;
 };
 
-async function ebGet<T>(path: string): Promise<T | null> {
+/**
+ * GET from the API: the body, or null for 404 — and, with `goneIfDenied`,
+ * for 403/410 too (a single event made private or removed). Other failures
+ * throw EventbriteError.
+ */
+async function ebGet<T>(
+  path: string,
+  { goneIfDenied = false } = {},
+): Promise<T | null> {
   const token = process.env.EVENTBRITE_TOKEN;
   if (!token) {
     throw new EventbriteError(
@@ -66,6 +75,7 @@ async function ebGet<T>(path: string): Promise<T | null> {
     throw new EventbriteError('Eventbrite didn’t respond. Try again later.');
   }
   if (res.status === 404) return null;
+  if (goneIfDenied && (res.status === 403 || res.status === 410)) return null;
   if (res.status === 401) {
     throw new EventbriteError('The site’s Eventbrite token was refused.');
   }
@@ -242,10 +252,21 @@ export async function syncLocation(locationId: string): Promise<SyncResult> {
           feedIds.length ? notInArray(events.external_id, feedIds) : undefined,
         ),
       );
+    // Gone, private, unlisted, or another organizer's (the link changed):
+    // drop. A lookup that merely fails keeps the row for the next sync, so
+    // one bad event can't block the location's sync.
     const drop: string[] = [];
     for (const { external_id } of missing) {
-      const e = await ebGet<EbEvent>(`/events/${external_id}/`);
-      const row = e && toRow(e);
+      let e: EbEvent | null;
+      try {
+        e = await ebGet<EbEvent>(`/events/${external_id}/`, {
+          goneIfDenied: true,
+        });
+      } catch (err) {
+        if (err instanceof EventbriteError) continue;
+        throw err;
+      }
+      const row = e && e.organizer_id === loc.organizer ? toRow(e) : null;
       if (row) rows.push(row);
       else drop.push(external_id!);
     }

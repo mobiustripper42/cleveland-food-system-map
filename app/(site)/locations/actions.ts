@@ -59,7 +59,13 @@ async function importAfterSave(
   after: string | null,
 ): Promise<ImportNote> {
   if (before === after) return null;
-  const result = await syncLocation(id);
+  let result: Awaited<ReturnType<typeof syncLocation>>;
+  try {
+    result = await syncLocation(id);
+  } catch (err) {
+    console.error('Eventbrite import after save failed', id, err);
+    result = { ok: false, error: 'Unexpected error. Try “Sync now” later.' };
+  }
   updateTag(EVENTS_TAG);
   if (!result.ok) {
     return { ok: false, message: `Eventbrite import failed: ${result.error}` };
@@ -140,6 +146,7 @@ export async function createLocation(
   const ward = wardFor(values.lat, values.lng);
   const eventbrite_organizer_id = parseEventbriteOrganizer(values.events_url);
 
+  let id: string;
   try {
     const [row] = await asUser(session.user.id, (tx) =>
       tx
@@ -147,24 +154,22 @@ export async function createLocation(
         .values({ ...values, ward, eventbrite_organizer_id })
         .returning({ id: locations.id }),
     );
-    const published = values.status === 'published';
-    if (published) updateTag(LOCATIONS_TAG);
-    const imported = await importAfterSave(
-      row!.id,
-      null,
-      eventbrite_organizer_id,
-    );
-    return {
-      status: 'saved',
-      id: row!.id,
-      name: values.name,
-      published,
-      geocoded,
-      imported,
-    };
+    id = row!.id;
   } catch (err) {
     return writeError(err);
   }
+  const published = values.status === 'published';
+  if (published) updateTag(LOCATIONS_TAG);
+  // After the save, outside its try: an import problem never fails it.
+  const imported = await importAfterSave(id, null, eventbrite_organizer_id);
+  return {
+    status: 'saved',
+    id,
+    name: values.name,
+    published,
+    geocoded,
+    imported,
+  };
 }
 
 export type FindCoordinatesResult =
