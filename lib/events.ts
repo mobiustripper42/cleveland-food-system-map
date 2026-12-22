@@ -124,3 +124,29 @@ export function parseEventForm(formData: FormData): EventParseResult {
   }
   return { ok: true, data: { title, starts_at, ends_at } };
 }
+
+/** Where events can come from (events.source): typed in, or imported. */
+export const EVENT_SOURCE_LABELS = {
+  manual: 'Added here',
+  eventbrite: 'Eventbrite',
+} as const;
+
+const EVENTBRITE_HOST = /(^|\.)eventbrite\.(com|ca|ie|de|fr|es|it|nl|be|pt|se|ch|at|co\.uk|co\.nz|com\.au|com\.br|com\.mx|com\.ar|com\.pe|co)$/i;
+
+/**
+ * The organizer id in an Eventbrite organizer page link
+ * (`https://www.eventbrite.com/o/some-name-63210889423` or `/o/63210889423`),
+ * or null for any other link. Its upcoming events can be imported.
+ */
+export function parseEventbriteOrganizer(url: string | null | undefined) {
+  if (!url) return null;
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!EVENTBRITE_HOST.test(u.hostname)) return null;
+  const m = /^\/o\/(?:[^/]*-)?(\d{6,20})\/?$/.exec(u.pathname);
+  return m ? m[1] : null;
+}

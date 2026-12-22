@@ -1,6 +1,6 @@
 'use server';
 
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, ne } from 'drizzle-orm';
 import { refresh, updateTag } from 'next/cache';
 import { asUser, db } from '@/lib/db';
 import { pgCode } from '@/lib/db/errors';
@@ -11,6 +11,7 @@ import {
   isEditor,
 } from '@/lib/db/queries';
 import { events } from '@/lib/db/schema';
+import { describeSync, syncLocation } from '@/lib/eventbrite';
 import { EVENT_LIMITS, type EventField, parseEventForm } from '@/lib/events';
 import { sanitizeContent } from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
@@ -51,13 +52,22 @@ async function eventLocation(eventId: unknown) {
   return row ? row.location_id : undefined;
 }
 
-/** SQL: this event, still on `locationId` (re-checked in the write itself). */
-function sameEvent(eventId: string, locationId: string | null) {
+/**
+ * SQL: this event, still on `locationId` (re-checked in the write itself).
+ * Manual events only unless `imported`: imported ones mirror their source
+ * and are never edited, cancelled or deleted here — only hidden.
+ */
+function sameEvent(
+  eventId: string,
+  locationId: string | null,
+  imported = false,
+) {
   return and(
     eq(events.id, eventId),
     locationId === null
       ? isNull(events.location_id)
       : eq(events.location_id, locationId),
+    imported ? ne(events.source, 'manual') : eq(events.source, 'manual'),
   );
 }
 
@@ -178,4 +188,46 @@ export async function deleteEvent(eventId: string): Promise<EventActionState> {
     if (pgCode(err).code === '42501') return NOT_ALLOWED;
     throw err;
   }
+}
+
+/** Keeps an imported event off the public pages, or shows it again. */
+export async function setEventHidden(
+  eventId: string,
+  hidden: boolean,
+): Promise<EventActionState> {
+  const locationId = await eventLocation(eventId);
+  if (typeof locationId !== 'string') return NOT_ALLOWED;
+  const userId = await authorize(locationId);
+  if (!userId) return NOT_ALLOWED;
+  const rows = await asUser(userId, (tx) =>
+    tx
+      .update(events)
+      .set({ hidden: hidden === true })
+      .where(sameEvent(eventId, locationId, true))
+      .returning({ title: events.title }),
+  );
+  if (!rows.length) return NOT_ALLOWED;
+  return done(
+    hidden
+      ? `Hid “${rows[0].title}” from the public pages.`
+      : `“${rows[0].title}” is shown again.`,
+  );
+}
+
+/** "Sync now": re-imports a location's Eventbrite events. */
+export async function syncEvents(
+  locationId: string,
+): Promise<EventActionState> {
+  if (typeof locationId !== 'string') return NOT_ALLOWED;
+  const userId = await authorize(locationId);
+  if (!userId) return NOT_ALLOWED;
+  const result = await syncLocation(locationId);
+  updateTag(EVENTS_TAG);
+  refresh();
+  if (!result.ok) return { status: 'error', message: result.error };
+  return {
+    // A conflict means events are missing here: flag it like an error.
+    status: result.conflict ? 'error' : 'done',
+    message: `Synced with Eventbrite: ${describeSync(result)}`,
+  };
 }

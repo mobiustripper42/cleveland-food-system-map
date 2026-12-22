@@ -120,6 +120,11 @@ export const locations = pgTable(
     zip: text('zip'),
     ward: smallint('ward'),
     website: text('website'),
+    // External events calendar (any https link), shown on the Events tab.
+    events_url: text('events_url'),
+    // Derived from events_url on save (lib/eventbrite.ts): set only for an
+    // Eventbrite organizer page, whose upcoming events are then imported.
+    eventbrite_organizer_id: text('eventbrite_organizer_id'),
     // Rich text (sanitized HTML, lib/rich-text.ts 'location' profile).
     social_links: text('social_links'),
     // Rich text: the location's About section (lib/content-sections.ts).
@@ -162,8 +167,27 @@ export const locations = pgTable(
     check('locations_ward_positive', sql`${t.ward} > 0`),
     check('locations_state_format', sql`${t.state} ~ '^[A-Z]{2}$'`),
     check('locations_zip_format', sql`${t.zip} ~ '^[0-9]{5}(-[0-9]{4})?$'`),
+    check(
+      'locations_eventbrite_organizer_format',
+      sql`${t.eventbrite_organizer_id} ~ '^[0-9]{1,20}$'`,
+    ),
   ],
 );
+
+// Last Eventbrite import per location (lib/eventbrite.ts syncLocation). Its
+// own table, no audit columns, so a sync doesn't touch locations.updated_*.
+// Editors and owners see it on the edit page; never public.
+export const locationEventSyncs = pgTable('location_event_syncs', {
+  location_id: text('location_id')
+    .primaryKey()
+    .references(() => locations.id, { onDelete: 'cascade' }),
+  synced_at: timestamp('synced_at', {
+    withTimezone: true,
+    mode: 'string',
+  }).notNull(),
+  // Null when the last attempt worked; else why it failed.
+  error: text('error'),
+});
 
 // Users who may edit one location's content without being editors (e.g. a
 // garden's manager). Managed by editors on /locations/[id]/edit.
@@ -269,6 +293,10 @@ export const marketSchedules = pgTable(
   ],
 );
 
+// Where an event came from: typed in here, or imported (a read-only mirror,
+// refreshed by lib/eventbrite.ts; the app refuses edits to it).
+export const eventSource = pgEnum('event_source', ['manual', 'eventbrite']);
+
 // One-off happenings (a cleanup, a training). Public once saved, if the
 // location is published. location_id null = a site-wide event: editor-only
 // (the app checks; the events_site_editor_only trigger rejects a non-editor
@@ -294,9 +322,22 @@ export const events = pgTable(
       mode: 'string',
     }).notNull(),
     cancelled: boolean('cancelled').notNull().default(false),
+    source: eventSource('source').notNull().default('manual'),
+    // The source's id (Eventbrite event id); null for manual events.
+    external_id: text('external_id'),
+    // The event's page at the source (tickets, details).
+    external_url: text('external_url'),
+    // Imported events only: an editor/owner kept it off the public pages.
+    // Syncs never change it.
+    hidden: boolean('hidden').notNull().default(false),
     ...audit,
   },
   (t) => [
+    unique('events_source_external_id_key').on(t.source, t.external_id),
+    check(
+      'events_external_id_source',
+      sql`(${t.source} = 'manual') = (${t.external_id} is null)`,
+    ),
     index('events_starts_at_idx').on(t.starts_at),
     index('events_location_id_starts_at_idx').on(t.location_id, t.starts_at),
     check(

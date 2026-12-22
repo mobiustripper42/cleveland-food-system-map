@@ -6,6 +6,7 @@ import { fieldClass, Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { FieldError } from '@/components/ui/field-error';
 import { RichTextEditor } from '@/components/ui/rich-text-editor';
+import { parseEventbriteOrganizer } from '@/lib/events';
 import { cn } from '@/lib/utils';
 import {
   CATEGORY_LABELS,
@@ -392,7 +393,7 @@ export function LocationFields({
       <FormSection
         id="loc-online"
         title="Online"
-        description="Website and social media, shown on the location’s page."
+        description="Website, events calendar, and social media, shown on the location’s page."
       >
         <div className="flex flex-col gap-1">
           <Label htmlFor="loc-website">Website</Label>
@@ -404,6 +405,13 @@ export function LocationFields({
           />
           {error('website')}
         </div>
+
+        <EventsUrlField
+          inputProps={field('events_url')}
+          invalid={!!errors.events_url}
+        >
+          {error('events_url')}
+        </EventsUrlField>
 
         <div className="flex flex-col gap-1">
           {/* Not htmlFor: the editor is a contenteditable, labelled by id. */}
@@ -432,5 +440,60 @@ export function LocationFields({
         </div>
       </FormSection>
     </>
+  );
+}
+
+/**
+ * The external events calendar link. Hints, as it's typed, whether the
+ * link's events will be imported (an Eventbrite organizer page) or only
+ * linked.
+ */
+function EventsUrlField({
+  inputProps,
+  invalid,
+  children,
+}: {
+  inputProps: React.ComponentProps<typeof Input>;
+  invalid: boolean;
+  /** The field's error message. */
+  children: ReactNode;
+}) {
+  const [value, setValue] = useState(String(inputProps.defaultValue ?? ''));
+  const trimmed = value.trim();
+  const hint = trimmed && !invalid;
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor="loc-events_url">Events calendar</Label>
+      <p id="loc-events_url-help" className="text-sm text-muted-foreground">
+        A link to where this location lists its events, shown on its Events
+        tab. An Eventbrite organizer page (eventbrite.com/o/…) also brings its
+        upcoming events in here, kept up to date automatically.
+      </p>
+      <Input
+        {...inputProps}
+        type="url"
+        maxLength={LOCATION_LIMITS.events_url}
+        placeholder="https://"
+        aria-describedby={[
+          'loc-events_url-help',
+          hint && 'loc-events_url-hint',
+          inputProps['aria-describedby'],
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        onChange={(e) => {
+          setValue(e.target.value);
+          inputProps.onChange?.(e);
+        }}
+      />
+      {hint && (
+        <p id="loc-events_url-hint" className="text-sm">
+          {parseEventbriteOrganizer(trimmed)
+            ? 'Eventbrite organizer page: its upcoming events are imported when you save.'
+            : 'Shown as a link only. Events are imported from Eventbrite organizer pages only.'}
+        </p>
+      )}
+      {children}
+    </div>
   );
 }

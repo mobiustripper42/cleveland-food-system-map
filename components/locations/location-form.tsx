@@ -27,7 +27,8 @@ function savedMessage(s: Extract<CreateLocationState, { status: 'saved' }>) {
   const where = s.published
     ? ' It’s on the map.'
     : ' It won’t be on the map until it’s published.';
-  return `Created ${s.name}.${pin}${where}`;
+  const imported = s.imported ? ` ${s.imported.message}` : '';
+  return `Created ${s.name}.${pin}${where}${imported}`;
 }
 
 const NEW_DEFAULTS = { city: 'Cleveland', state: 'OH' };
