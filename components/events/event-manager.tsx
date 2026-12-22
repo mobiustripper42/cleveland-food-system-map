@@ -1,21 +1,41 @@
 'use client';
 
-import { Ban, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  Ban,
+  Eye,
+  EyeOff,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState, useTransition } from 'react';
 import {
   deleteEvent,
   type EventActionState,
   setEventCancelled,
+  setEventHidden,
+  syncEvents,
 } from '@/app/(site)/events/actions';
 import { Button } from '@/components/ui/button';
 import { ConfirmButton } from '@/components/ui/confirm-button';
 import { FormStatus } from '@/components/ui/field-error';
 import { useUnsavedChangesGuard } from '@/hooks/use-unsaved-changes-guard';
+import { EVENT_TIME_ZONE } from '@/lib/events';
 import type { FileLimits } from '@/lib/files';
-import type { EditorEvent, EditorFile } from '@/lib/types';
+import type { EditableLocation, EditorEvent, EditorFile } from '@/lib/types';
 import { EventForm } from './event-form';
 import { EventItem } from './event-item';
+
+const syncedAt = new Intl.DateTimeFormat('en-US', {
+  timeZone: EVENT_TIME_ZONE,
+  month: 'short',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+});
 
 /**
  * A location's events (or the site-wide ones, `locationId` null) for the
@@ -28,6 +48,7 @@ export function EventManager({
   files = [],
   limits,
   now,
+  eventbrite = null,
   onDirtyChange,
 }: {
   locationId: string | null;
@@ -37,6 +58,8 @@ export function EventManager({
   limits?: FileLimits;
   /** Server render time (ISO), so upcoming/past splits the same on hydrate. */
   now: string;
+  /** Eventbrite import state (location events whose link is Eventbrite). */
+  eventbrite?: EditableLocation['eventbrite'];
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   // 'new', an event id, or null.
@@ -83,6 +106,7 @@ export function EventManager({
   }
 
   function row(e: EditorEvent, past: boolean) {
+    if (e.source !== 'manual') return importedRow(e, past);
     if (editing === e.id)
       return (
         <li key={e.id} className="py-4">
@@ -127,6 +151,38 @@ export function EventManager({
     );
   }
 
+  // Read-only mirror: no edit/cancel/delete, only keep it off public pages.
+  function importedRow(e: EditorEvent, past: boolean) {
+    return (
+      <li key={e.id} className="py-4">
+        <div className={e.hidden ? 'opacity-60' : undefined}>
+          <EventItem event={e} withYear={past}>
+            <p className="text-sm text-muted-foreground">
+              Imported from Eventbrite — change it there.
+              {e.hidden && (
+                <strong className="font-semibold text-foreground">
+                  {' '}
+                  Hidden from the public pages.
+                </strong>
+              )}
+            </p>
+          </EventItem>
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={() => run(() => setEventHidden(e.id, !e.hidden))}
+          >
+            {e.hidden ? <Eye aria-hidden /> : <EyeOff aria-hidden />}
+            {e.hidden ? 'Show' : 'Hide'}
+          </Button>
+        </div>
+      </li>
+    );
+  }
+
   return (
     <div className="flex max-w-3xl flex-col gap-6">
       <div className="flex flex-col gap-1">
@@ -142,6 +198,31 @@ export function EventManager({
           </Link>
         </p>
       </div>
+
+      {locationId && eventbrite && (
+        <div className="flex flex-col gap-2 rounded-lg border border-border p-4">
+          <p className="text-sm">
+            Upcoming events from this location’s Eventbrite page are imported
+            automatically (every few hours) and kept in step with Eventbrite.{' '}
+            {eventbrite.synced_at
+              ? `Last synced ${syncedAt.format(new Date(eventbrite.synced_at))}.`
+              : 'Not synced yet.'}
+          </p>
+          {eventbrite.error && (
+            <FormStatus tone="error">{eventbrite.error}</FormStatus>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            disabled={pending}
+            onClick={() => run(() => syncEvents(locationId))}
+          >
+            <RefreshCw aria-hidden />
+            Sync now
+          </Button>
+        </div>
+      )}
 
       {editing === 'new' ? (
         form()

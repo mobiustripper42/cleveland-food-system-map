@@ -160,13 +160,17 @@ export default async function LocationPage({ params }: { params: Params }) {
                   : [];
               }),
             ),
-            // Only when it has events, like the content sections.
-            ...(events.upcoming.length || events.past.length
+            // Only when it has events or an events link, like the content
+            // sections. A link alone can't be counted: no badge then.
+            ...(events.upcoming.length ||
+            events.past.length ||
+            location.events_url
               ? {
                   events: (
                     <LocationEventList
                       upcoming={events.upcoming}
                       past={events.past}
+                      calendarUrl={location.events_url}
                     />
                   ),
                 }

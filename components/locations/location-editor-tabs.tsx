@@ -56,6 +56,7 @@ export function LocationEditorTabs({
     people,
     events,
     now,
+    eventbrite,
   } = data;
   const [tab, setTab] = useState<EditorTab>(initialTab);
   const [dirty, setDirty] = useState<Partial<Record<EditorTab, boolean>>>({});
@@ -173,6 +174,7 @@ export function LocationEditorTabs({
           files={files}
           limits={fileLimits}
           now={now}
+          eventbrite={eventbrite}
           onDirtyChange={markDirty.events}
         />
       </TabsContent>

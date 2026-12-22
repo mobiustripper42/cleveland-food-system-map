@@ -30,7 +30,8 @@ function savedMessage(s: Extract<UpdateLocationState, { status: 'saved' }>) {
       : s.geocoded === 'not-found'
         ? ' No coordinates found for the address, so it has no pin.'
         : '';
-  return `Saved ${s.name}.${pin}`;
+  const imported = s.imported ? ` ${s.imported.message}` : '';
+  return `Saved ${s.name}.${pin}${imported}`;
 }
 
 /**

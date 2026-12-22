@@ -1,4 +1,4 @@
-import { CalendarDays, CircleSlash, Globe } from 'lucide-react';
+import { CalendarDays, CircleSlash, ExternalLink, Globe } from 'lucide-react';
 import Link from 'next/link';
 import { CategoryIcon } from '@/components/locations/category-icon';
 import { ContentBody } from '@/components/locations/location-details';
@@ -10,7 +10,10 @@ import { cn } from '@/lib/utils';
 export type EventItemData = Pick<
   PublicEvent,
   'id' | 'title' | 'description' | 'starts_at' | 'ends_at' | 'cancelled'
-> & { location?: PublicEvent['location'] };
+> &
+  Partial<Pick<PublicEvent, 'source' | 'external_url'>> & {
+    location?: PublicEvent['location'];
+  };
 
 /**
  * One event: title, when, where (with `showLocation`), cancelled flag, and
@@ -85,6 +88,18 @@ export function EventItem({
         )}
       </div>
       {event.description && <ContentBody html={event.description} />}
+      {event.source === 'eventbrite' && event.external_url && (
+        <a
+          href={event.external_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="link inline-flex min-h-11 items-center gap-1.5 self-start text-base md:text-sm"
+        >
+          Details and tickets on Eventbrite
+          <ExternalLink aria-hidden className="size-4 shrink-0" />
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      )}
       {children}
     </article>
   );
@@ -94,12 +109,16 @@ export function EventItem({
 export function LocationEventList({
   upcoming,
   past,
+  calendarUrl,
 }: {
   upcoming: EventItemData[];
   past: EventItemData[];
+  /** The location's own events calendar (locations.events_url). */
+  calendarUrl?: string | null;
 }) {
   return (
     <div className="flex flex-col gap-6">
+      {calendarUrl && <CalendarLink url={calendarUrl} />}
       {upcoming.length > 0 ? (
         <ul className="flex flex-col divide-y divide-foreground/10">
           {upcoming.map((e) => (
@@ -128,5 +147,28 @@ export function LocationEventList({
         </details>
       )}
     </div>
+  );
+}
+
+/** "More events: eventbrite.com" — the location's external calendar. */
+function CalendarLink({ url }: { url: string }) {
+  let host = url;
+  try {
+    host = new URL(url).hostname.replace(/^www\./, '');
+  } catch {}
+  return (
+    <p className="text-base md:text-sm">
+      More events:{' '}
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="link inline-flex min-h-11 items-center gap-1.5 [overflow-wrap:anywhere]"
+      >
+        {host}
+        <ExternalLink aria-hidden className="size-4 shrink-0" />
+        <span className="sr-only">(opens in a new tab)</span>
+      </a>
+    </p>
   );
 }

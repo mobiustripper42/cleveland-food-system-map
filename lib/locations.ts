@@ -127,6 +127,7 @@ export const LOCATION_FIELDS = [
   'state',
   'zip',
   'website',
+  'events_url',
   'social_links',
 ] as const;
 export type LocationField = (typeof LOCATION_FIELDS)[number];
@@ -136,6 +137,7 @@ export const LOCATION_LIMITS = {
   street: 200,
   city: 100,
   website: 500,
+  events_url: 500,
   /** Raw editor HTML (Lexical markup is wordy); sanitizing shrinks it. */
   social_links: 10_000,
 } as const;
@@ -221,14 +223,19 @@ export function parseLocationForm(formData: FormData): ParseResult {
       'Enter both latitude and longitude, or neither.';
   }
 
-  const website = optional('website');
-  if (website && !errors.website) {
-    let ok = false;
-    try {
-      ok = ['http:', 'https:'].includes(new URL(website).protocol);
-    } catch {}
-    if (!ok) errors.website = 'Must start with https:// or http://.';
-  }
+  const link = (f: 'website' | 'events_url') => {
+    const v = optional(f);
+    if (v && !errors[f]) {
+      let ok = false;
+      try {
+        ok = ['http:', 'https:'].includes(new URL(v).protocol);
+      } catch {}
+      if (!ok) errors[f] = 'Must start with https:// or http://.';
+    }
+    return v;
+  };
+  const website = link('website');
+  const events_url = link('events_url');
 
   const street = optional('street');
   const city = optional('city');
@@ -258,6 +265,7 @@ export function parseLocationForm(formData: FormData): ParseResult {
       state,
       zip,
       website,
+      events_url,
       social_links,
     },
   };

@@ -45,7 +45,8 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── admin/            # Editors only: index of admin tools; sections/ (site_sections HTML), editors/ (add/remove editors), events/ (citywide events) — server actions via asUser
 │   ├── login/            # Sign-in / sign-up page (email code default, passkey, password, Google, Facebook)
 │   ├── account/          # Signed-in users: contact info (own `contacts` row), passkeys
-│   └── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
+│   ├── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
+│   └── api/cron/eventbrite/ # Eventbrite import for every linked published location (GET, `Authorization: Bearer $CRON_SECRET`; SiteGround cron every 6h)
 ├── components/           # shadcn components + contact-form (+ StreamedContactForm for prerendered pages), login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input; `content` prop = long-form toolbar: text size, rule, images + PDF links from Files), ui/rich-text/file-image-node (Lexical node for a library image), ui/calendar + ui/date-picker + ui/popover (react-day-picker month grid, no weekend tint; never native date/datetime inputs — Chrome's popup tints weekends red)
 │   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar, advanced-filter (Filters button + panel: Sprout, plots, ward; map + list), ward-outline (boundary of the filtered ward + zoom to fit) — client-only, via MapClient
 │   ├── events/           # event-item (one event + LocationEventList; no hooks), event-manager (editor list: add/edit/cancel/delete, inline form), event-form, event-when-fields (date picker + 15-min start/end selects, multi-day toggle; posts starts_at/ends_at Cleveland time)
@@ -57,7 +58,8 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── db/               # Drizzle: schema.ts, auth-schema.ts (BetterAuth tables), index.ts (server-only client), queries.ts, users.ts, contacts.ts (contact ↔ user linking)
 │   ├── sections.ts       # SECTION_KEYS for site_sections (server-only)
 │   ├── rich-text.ts      # sanitize-html allowlists per use (`section`, `location`), sanitizeContent/contentPlainText for content sections, extractLinks (server-only)
-│   ├── events.ts         # EVENT_LIMITS, parseEventForm, Cleveland-time datetime-local ⇄ ISO (localInputToIso, isoToLocalInput, clevelandDay) (client + server)
+│   ├── eventbrite.ts     # Eventbrite import (server-only): syncLocation, syncableLocationIds, describeSync
+│   ├── events.ts         # EVENT_LIMITS, parseEventForm, parseEventbriteOrganizer, Cleveland-time datetime-local ⇄ ISO (localInputToIso, isoToLocalInput, clevelandDay) (client + server)
 │   ├── content-sections.ts # location content sections (`about`, `history`): labels, help, text sizes, max length (client + server)
 │   ├── locations.ts      # CATEGORIES, category labels/colors, status labels + parseLocationForm (shared client/server validation)
 │   ├── format.ts         # schedule/time/phone formatters, directionsUrl
@@ -104,13 +106,14 @@ Pre-baseline history sits in `drizzle-archive/` (Supabase-only, never run).
 
 | Table                                                   | Purpose                                                                                                                             |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `established` = partial ISO date text (`1998` / `1998-05` / `1998-05-04`; `isEstablishedDate`, `formatEstablished`), shown only on the detail page. `sprout` = in the Sprout program: gardens only (check), editor-only (`locations_sprout_editor_only` trigger), shown as `SproutBadge`. `plots` = `plot_availability` enum `yes | no | waitlist`, null = not specified: gardens only (check), editors + owners, shown as `PlotsBadge` wherever `SproutBadge` is. `social_links`, `about`, `history` = rich text (sanitized HTML) |
+| `locations`                                             | Public site data. `status` enum `draft \| published \| archived` (default `draft`). Address split into `street/city/state/zip`. `established` = partial ISO date text (`1998` / `1998-05` / `1998-05-04`; `isEstablishedDate`, `formatEstablished`), shown only on the detail page. `sprout` = in the Sprout program: gardens only (check), editor-only (`locations_sprout_editor_only` trigger), shown as `SproutBadge`. `plots` = `plot_availability` enum `yes | no | waitlist`, null = not specified: gardens only (check), editors + owners, shown as `PlotsBadge` wherever `SproutBadge` is. `social_links`, `about`, `history` = rich text (sanitized HTML). `events_url` = any external events calendar (shown on the Events tab); `eventbrite_organizer_id` derived from it on save (Eventbrite organizer pages only) |
+| `location_event_syncs`                                  | Last Eventbrite import per location: `synced_at`, `error` (null = OK). No audit columns, so syncs don't touch `locations.updated_*`. Editors + owners see it on the edit page |
 | `market_schedules`                                      | Weekday + open/close time + optional season dates, per location                                                                     |
 | `contacts`                                              | Manager name/phone/email — PII. Optional `user_id` (unique) = that user's profile; see Auth → Contacts ↔ users                   |
 | `location_contacts`                                     | locations ↔ contacts (many-to-many) + the listing: `is_primary` (one per location; what it shares, name included, shows on the map), `role` (garden roles; null elsewhere), `public_name`, `show_name/email/phone` (all off by default) |
 | `location_files`                                        | A location's file library in R2: `kind` (`image \| document`), `name` (friendly, 1–100, the only updatable column), `path`/`thumb_path` = R2 keys. Editors + owners insert/rename/delete. `locations.profile_file_id` points at one (composite FK, same location, SET NULL on delete) |
 | `location_owners`                                       | locations ↔ BetterAuth `user` — non-editors who may edit that location's content (not status). Managed on `/locations/<id>/edit` (People) |
-| `events`                                                | One-off events: `title`, `description` (rich text, stored like `about`), `starts_at`/`ends_at` (timestamptz, end ≥ start), `cancelled` (stays listed, flagged). `location_id` null = site-wide (editor-only, `events_site_editor_only` trigger). Public once saved if the location is published; hard deletes OK |
+| `events`                                                | One-off events: `title`, `description` (rich text, stored like `about`), `starts_at`/`ends_at` (timestamptz, end ≥ start), `cancelled` (stays listed, flagged). `location_id` null = site-wide (editor-only, `events_site_editor_only` trigger). Public once saved if the location is published; hard deletes OK. `source` (`manual \| eventbrite`) + `external_id` (unique together) + `external_url`: imported rows are a read-only mirror; `hidden` (imported only) keeps one off public pages |
 | `site_sections`                                         | Editor HTML per page slot (`key` PK: `top`, `footer`). Public read; sanitized on save and render. No delete — empty hides           |
 | `editors`                                               | Allowlist of BetterAuth `user` ids — managed at `/admin/editors` or `npm run add-editor -- <email>`                                 |
 | `user`, `session`, `account`, `verification`, `passkey` | BetterAuth tables (`lib/db/auth-schema.ts`, camelCase TS keys). Server only — never reach a page or the client |
@@ -157,6 +160,7 @@ See `.env.example`: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GO
 `FACEBOOK_CLIENT_ID/SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
 `R2_BUCKET`, `R2_PUBLIC_BASE_URL`, and optional file limits `LOCATION_MAX_FILES` (10), `LOCATION_MAX_STORAGE_MB` (250),
 `FILE_MAX_UPLOAD_MB` (10) — read server-side in `lib/file-limits.ts`, passed to the edit UI as props.
+`EVENTBRITE_TOKEN` (a private token from any Eventbrite account) and `CRON_SECRET` (16+ chars, gates `/api/cron/eventbrite`).
 No `NEXT_PUBLIC_*` vars — nothing client-side needs config.
 
 `.env.local` and `.env.prod.local` (prod `DATABASE_URL`, for `db:migrate:prod` only) are gitignored. `.env.example` is committed with empty values.
@@ -258,6 +262,14 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   site-wide events have no library). Public queries (`getUpcomingEvents`, `getLocationEvents`) cache hourly under `EVENTS_TAG` +
   `LOCATIONS_TAG`, so an ended event can linger up to an hour; event writes `updateTag(EVENTS_TAG)`. A file used in an event
   description shows as "Event: <title>" in the Files tab
+- Eventbrite import (`lib/eventbrite.ts`): a location whose `events_url` is an Eventbrite organizer page
+  (`eventbrite.*/o/<slug>-<id>`) gets that organizer's upcoming public events as `source = 'eventbrite'` rows. One site
+  token reads any organizer's *upcoming* events (`/organizers/<id>/events/?status=live`); past ones never come back, so
+  ended rows stay as history. An upcoming row missing from the list is looked up by id: cancelled → flagged, unlisted/draft/404
+  → deleted. Only the summary is stored (the full description stays on Eventbrite, linked). Runs on plain `db` (system
+  write, `*_by` null) on link save, "Sync now" (edit page Events tab), and the cron route; callers authorize. Event actions
+  refuse edit/cancel/delete on imported rows (`sameEvent`); only `setEventHidden`. Two locations on one organizer: the
+  first keeps the rows. Not on page load — pages are prerendered and cached
 - Public contacts: a contact is private unless its `location_contacts.show_*` flags say otherwise. `selectLocations`
   (`lib/db/queries.ts`) picks only the shared values in SQL — never select contact ids or unshared fields for the public.
   Roles/labels live in `lib/locations.ts` (`roleOptions`, `contactLabel`, `contactRank`). People actions and

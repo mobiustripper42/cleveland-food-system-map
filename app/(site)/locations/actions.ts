@@ -5,8 +5,15 @@ import { refresh, updateTag } from 'next/cache';
 import { type AddressParts, STATE_PATTERN, ZIP_PATTERN } from '@/lib/address';
 import { asUser } from '@/lib/db';
 import { pgCode } from '@/lib/db/errors';
-import { canEditLocation, isEditor, LOCATIONS_TAG } from '@/lib/db/queries';
+import {
+  canEditLocation,
+  EVENTS_TAG,
+  isEditor,
+  LOCATIONS_TAG,
+} from '@/lib/db/queries';
 import { locations } from '@/lib/db/schema';
+import { describeSync, syncLocation } from '@/lib/eventbrite';
+import { parseEventbriteOrganizer } from '@/lib/events';
 import { geocodeAddress, outsideCleveland } from '@/lib/geocode';
 import {
   LOCATION_LIMITS,
@@ -27,6 +34,8 @@ export type CreateLocationState =
       published: boolean;
       /** Set when coordinates were left blank and looked up on save. */
       geocoded: 'found' | 'not-found' | null;
+      /** Eventbrite import after a new organizer link; null = none ran. */
+      imported: ImportNote;
     }
   | {
       status: 'error';
@@ -35,6 +44,38 @@ export type CreateLocationState =
     };
 
 type ErrorState = Extract<CreateLocationState, { status: 'error' }>;
+
+/** What an Eventbrite import on save did, for the form's status line. */
+export type ImportNote = { ok: boolean; message: string } | null;
+
+/**
+ * Runs the Eventbrite import after a save that changed the organizer (or
+ * removed it). Never fails the save: a failed import is reported and the
+ * cron and "Sync now" retry it. Caller has checked edit access.
+ */
+async function importAfterSave(
+  id: string,
+  before: string | null,
+  after: string | null,
+): Promise<ImportNote> {
+  if (before === after) return null;
+  const result = await syncLocation(id);
+  updateTag(EVENTS_TAG);
+  if (!result.ok) {
+    return { ok: false, message: `Eventbrite import failed: ${result.error}` };
+  }
+  return after
+    ? {
+        ok: !result.conflict,
+        message: `Eventbrite events: ${describeSync(result)}`,
+      }
+    : result.removed
+      ? {
+          ok: true,
+          message: `Removed ${result.removed} upcoming Eventbrite event${result.removed === 1 ? '' : 's'}.`,
+        }
+      : null;
+}
 
 /** Maps trigger denials and the name+coords unique key; rethrows the rest. */
 function writeError(err: unknown): ErrorState {
@@ -97,22 +138,29 @@ export async function createLocation(
   };
   const geocoded = await fillCoordinates(values);
   const ward = wardFor(values.lat, values.lng);
+  const eventbrite_organizer_id = parseEventbriteOrganizer(values.events_url);
 
   try {
     const [row] = await asUser(session.user.id, (tx) =>
       tx
         .insert(locations)
-        .values({ ...values, ward })
+        .values({ ...values, ward, eventbrite_organizer_id })
         .returning({ id: locations.id }),
     );
     const published = values.status === 'published';
     if (published) updateTag(LOCATIONS_TAG);
+    const imported = await importAfterSave(
+      row!.id,
+      null,
+      eventbrite_organizer_id,
+    );
     return {
       status: 'saved',
       id: row!.id,
       name: values.name,
       published,
       geocoded,
+      imported,
     };
   } catch (err) {
     return writeError(err);
@@ -181,7 +229,12 @@ export async function findCoordinates(
 
 export type UpdateLocationState =
   | { status: 'idle' }
-  | { status: 'saved'; name: string; geocoded: 'found' | 'not-found' | null }
+  | {
+      status: 'saved';
+      name: string;
+      geocoded: 'found' | 'not-found' | null;
+      imported: ImportNote;
+    }
   | ErrorState;
 
 /** Edit form submit; bind the location id. Editors or that location's owners. */
@@ -224,23 +277,33 @@ export async function updateLocation(
   const geocoded = await fillCoordinates(values);
   // Derived, never typed: follows the (possibly just geocoded) coordinates.
   const ward = wardFor(values.lat, values.lng);
+  const eventbrite_organizer_id = parseEventbriteOrganizer(values.events_url);
 
+  let before: string | null;
   try {
-    const updated = await asUser(session.user.id, (tx) =>
-      tx
-        .update(locations)
-        .set({ ...values, ward })
+    const result = await asUser(session.user.id, async (tx) => {
+      const [old] = await tx
+        .select({ organizer: locations.eventbrite_organizer_id })
+        .from(locations)
         .where(eq(locations.id, id))
-        .returning({ id: locations.id }),
-    );
-    if (!updated.length) return { status: 'error', message: 'Not allowed.' };
+        .for('update');
+      const updated = await tx
+        .update(locations)
+        .set({ ...values, ward, eventbrite_organizer_id })
+        .where(eq(locations.id, id))
+        .returning({ id: locations.id });
+      return updated.length ? { before: old?.organizer ?? null } : null;
+    });
+    if (!result) return { status: 'error', message: 'Not allowed.' };
+    before = result.before;
   } catch (err) {
     return writeError(err);
   }
+  const imported = await importAfterSave(id, before, eventbrite_organizer_id);
 
   // Also covers publish/unpublish; cheap at this size. refresh() re-renders
   // the edit page so the form shows what was stored (geocoded coords etc.).
   updateTag(LOCATIONS_TAG);
   refresh();
-  return { status: 'saved', name: values.name, geocoded };
+  return { status: 'saved', name: values.name, geocoded, imported };
 }

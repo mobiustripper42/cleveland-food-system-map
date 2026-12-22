@@ -34,12 +34,16 @@ import {
 } from '@/lib/rich-text';
 import { getSession } from '@/lib/session';
 import type { Category } from '@/lib/types';
+
+type EventSource = (typeof eventSource.enumValues)[number];
 import { db, type Tx } from './index';
 import {
   contacts,
   editors,
   events,
+  type eventSource,
   locationContacts,
+  locationEventSyncs,
   locationFiles,
   locationOwners,
   locations,
@@ -74,6 +78,7 @@ const locationColumns = {
   state: locations.state,
   zip: locations.zip,
   website: locations.website,
+  events_url: locations.events_url,
   social_links: locations.social_links,
   // Lists only need its text (search); the page renders it (getLocationContent).
   about: locations.about,
@@ -324,6 +329,8 @@ const publicEventColumns = {
   starts_at: events.starts_at,
   ends_at: events.ends_at,
   cancelled: events.cancelled,
+  source: events.source,
+  external_url: events.external_url,
   location_id: events.location_id,
   location_name: locations.name,
   location_category: locations.category,
@@ -336,6 +343,8 @@ type PublicEventRow = {
   starts_at: string;
   ends_at: string;
   cancelled: boolean;
+  source: EventSource;
+  external_url: string | null;
   location_id: string | null;
   location_name: string | null;
   location_category: Category | null;
@@ -383,10 +392,13 @@ async function renderPublicEvents(rows: PublicEventRow[]) {
   );
 }
 
-/** Events on published locations, plus site-wide ones (no location). */
-const publicEventScope = or(
-  isNull(events.location_id),
-  eq(locations.status, 'published'),
+/**
+ * Events on published locations, plus site-wide ones (no location). Imported
+ * events an editor/owner hid stay out.
+ */
+const publicEventScope = and(
+  or(isNull(events.location_id), eq(locations.status, 'published')),
+  eq(events.hidden, false),
 )!;
 
 /**
@@ -417,6 +429,7 @@ export async function getLocationEvents(id: string) {
   const scope = and(
     eq(events.location_id, id),
     eq(locations.status, 'published'),
+    eq(events.hidden, false),
   );
   const [upcoming, past] = await Promise.all([
     db
@@ -447,6 +460,9 @@ const editorEventColumns = {
   starts_at: events.starts_at,
   ends_at: events.ends_at,
   cancelled: events.cancelled,
+  source: events.source,
+  external_url: events.external_url,
+  hidden: events.hidden,
 };
 
 /** Event rows for the editor: ISO times, description rendered (caller checks access). */
@@ -458,6 +474,9 @@ function toEditorEvents(
     starts_at: string;
     ends_at: string;
     cancelled: boolean;
+    source: EventSource;
+    external_url: string | null;
+    hidden: boolean;
   }[],
   files: ReturnType<typeof toEditorFile>[],
 ) {
@@ -786,12 +805,20 @@ export async function getLocationForEdit(id: string) {
         zip: locations.zip,
         ward: locations.ward,
         website: locations.website,
+        events_url: locations.events_url,
+        eventbrite_organizer_id: locations.eventbrite_organizer_id,
         social_links: locations.social_links,
         about: locations.about,
         history: locations.history,
         profile_file_id: locations.profile_file_id,
+        synced_at: locationEventSyncs.synced_at,
+        sync_error: locationEventSyncs.error,
       })
       .from(locations)
+      .leftJoin(
+        locationEventSyncs,
+        eq(locationEventSyncs.location_id, locations.id),
+      )
       .where(eq(locations.id, id)),
     db
       .select(libraryColumns)
@@ -836,7 +863,15 @@ export async function getLocationForEdit(id: string) {
         .where(eq(locationOwners.location_id, id))
     : [];
 
-  const { profile_file_id, about, history, ...location } = row;
+  const {
+    profile_file_id,
+    about,
+    history,
+    eventbrite_organizer_id,
+    synced_at,
+    sync_error,
+    ...location
+  } = row;
   const files = fileRows.map(toEditorFile);
   return {
     location,
@@ -848,6 +883,13 @@ export async function getLocationForEdit(id: string) {
     },
     fileUses: fileUses({ about, history }, eventRows),
     events: toEditorEvents(eventRows, files),
+    // Eventbrite import state; null when the events link isn't Eventbrite.
+    eventbrite: eventbrite_organizer_id
+      ? {
+          synced_at: synced_at ? iso(synced_at) : null,
+          error: sync_error,
+        }
+      : null,
     // Splits upcoming from past the same way on server and client.
     now: new Date().toISOString(),
     files,
