@@ -690,6 +690,13 @@ export function ownsAllContactLocations(
     ))`;
 }
 
+/**
+ * SQL: an owner (non-editor) may make this `contacts` row's own details
+ * public: it's their own, or one they may edit.
+ */
+export const ownerMayPublish = (userId: string) =>
+  sql<boolean>`(${contacts.user_id} is not distinct from ${userId} or (${contacts.user_id} is null and ${ownsAllContactLocations(contacts.id, userId)}))`;
+
 /** How a location lists one contact (location_contacts columns). */
 export type ContactListing = {
   is_primary: boolean;
@@ -711,6 +718,8 @@ export type LocationPersonRow = {
     id: string;
     claimed: boolean;
     editable: boolean;
+    /** May turn on showing their real name, email, and phone. */
+    publishable: boolean;
     listing: ContactListing;
   } | null;
   /** Set when in location_owners (only ever listed for editors). */
@@ -727,6 +736,7 @@ function mergePeople(
     email: string | null;
     user_id: string | null;
     editable: boolean;
+    publishable: boolean;
   } & ContactListing)[],
   ownerRows: { user_id: string; name: string; email: string }[],
 ): LocationPersonRow[] {
@@ -741,6 +751,7 @@ function mergePeople(
         id: c.id,
         claimed: c.user_id != null,
         editable: c.editable,
+        publishable: c.publishable,
         listing: {
           is_primary: c.is_primary,
           role: c.role,
@@ -846,6 +857,9 @@ export async function getLocationForEdit(id: string) {
         editable: editor
           ? sql<boolean>`true`
           : sql<boolean>`(${contacts.user_id} is null and ${ownsAllContactLocations(contacts.id, session.user.id)})`,
+        publishable: editor
+          ? sql<boolean>`true`
+          : ownerMayPublish(session.user.id),
       })
       .from(locationContacts)
       .innerJoin(contacts, eq(locationContacts.contact_id, contacts.id))

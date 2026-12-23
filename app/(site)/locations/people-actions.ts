@@ -3,11 +3,13 @@
 /**
  * People on /locations/<id>/edit: contacts (location_contacts) and owners
  * (location_owners), shown as one list. Editors manage both; a location's
- * owners manage its contacts. access() gates every action; owners may edit a
- * contact's details only per ownsAllContactLocations (no RLS backstop).
+ * owners manage its contacts. access() gates every action (no RLS backstop).
+ * Owners reach only contacts that are theirs to see: mayEdit for details,
+ * mayPublish for what goes public, attachContact for who can be linked.
  */
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { refresh, updateTag } from 'next/cache';
+import { newlyExposed } from '@/lib/contact-listing';
 import { asUser, db, type Tx } from '@/lib/db';
 import { ensureUserContact, reconcileUserContact } from '@/lib/db/contacts';
 import { pgCode } from '@/lib/db/errors';
@@ -15,6 +17,7 @@ import {
   canEditLocation,
   isEditor,
   LOCATIONS_TAG,
+  ownerMayPublish,
   ownsAllContactLocations,
 } from '@/lib/db/queries';
 import {
@@ -96,6 +99,42 @@ const mayEdit = (who: Who) =>
       );
 
 /**
+ * SQL: whether `who` may make a contact's own details public here. Editors
+ * any; owners those they may edit, and their own.
+ */
+const mayPublish = (who: Who) =>
+  who.editor ? sql<boolean>`true` : ownerMayPublish(who.userId);
+
+/**
+ * An owner's email we won't link or save. One wording for every reason, so it
+ * doesn't say whether the email belongs to a contact or an account.
+ */
+const EMAIL_REFUSED: PeopleActionState = {
+  status: 'error',
+  message: 'We couldn’t add that email. Ask a site editor to add this contact.',
+  field: 'email',
+};
+
+/**
+ * Whether a verified account other than `who` has this (normalized) email. An
+ * owner may not create a contact with it: the account would claim the contact,
+ * and what they later save on /account would show up in the owner's listing.
+ */
+async function isSomeoneElsesEmail(tx: Tx, who: Who, email: string) {
+  const [other] = await tx
+    .select({ id: user.id })
+    .from(user)
+    .where(
+      and(
+        sql`lower(${user.email}) = ${email}`,
+        eq(user.emailVerified, true),
+        ne(user.id, who.userId),
+      ),
+    );
+  return Boolean(other);
+}
+
+/**
  * Fills a contact's blank name/phone (never overwrites). Skipped for a
  * contact the caller may not edit (claimed, or on someone else's location).
  */
@@ -167,14 +206,18 @@ type Attached = {
   linked: boolean;
   /** The primary contact this one replaced. */
   replaced: string | null;
-  /** Something stayed private because the saved value isn't what was typed. */
-  held: boolean;
+  /**
+   * Why something stayed private: the saved value isn't what was typed, or
+   * only an editor may publish it.
+   */
+  held: 'differs' | 'editor' | null;
 };
 
 /**
  * Attaches contact `id` with the listing from the add form. A reused contact
  * keeps its saved details, which the form never showed — so only values that
- * match what was typed (and previewed) go public.
+ * match what was typed (and previewed) go public, and only if `who` may
+ * publish them.
  */
 async function attach(
   tx: Tx,
@@ -185,7 +228,7 @@ async function attach(
   listing: Listing,
 ): Promise<Attached> {
   if (!(await link(tx, locationId, id)).length) {
-    return { linked: false, replaced: null, held: false };
+    return { linked: false, replaced: null, held: null };
   }
   await fillBlanks(tx, who, id, typed.name, typed.phone);
   const [saved] = await tx
@@ -193,9 +236,11 @@ async function attach(
       name: contacts.name,
       email: contacts.email,
       phone: contacts.phone,
+      publishable: mayPublish(who),
     })
     .from(contacts)
     .where(eq(contacts.id, id));
+  const publishable = Boolean(saved?.publishable);
   const safe = {
     ...listing,
     show_name:
@@ -206,14 +251,18 @@ async function attach(
       (saved?.email?.toLowerCase() ?? null) === typed.email,
     show_phone: listing.show_phone && saved?.phone === typed.phone,
   };
+  if (!publishable) {
+    for (const x of newlyExposed(null, safe)) safe[`show_${x}`] = false;
+  }
   const { replaced } = await setListing(tx, locationId, id, safe);
+  const held =
+    safe.show_name !== listing.show_name ||
+    safe.show_email !== listing.show_email ||
+    safe.show_phone !== listing.show_phone;
   return {
     linked: true,
     replaced,
-    held:
-      safe.show_name !== listing.show_name ||
-      safe.show_email !== listing.show_email ||
-      safe.show_phone !== listing.show_phone,
+    held: !held ? null : publishable ? 'differs' : 'editor',
   };
 }
 
@@ -221,6 +270,10 @@ async function attach(
  * Attaches the contact with this email (reused across locations — emails are
  * unique), or a new one. New contacts are never claimed here (claimByEmail
  * links them afterwards, outside asUser).
+ *
+ * Linking shows the caller the contact's details, so owners may only reuse
+ * their own contact, or an unclaimed one already on a location of theirs.
+ * Throws Abort(EMAIL_REFUSED) otherwise.
  */
 async function attachContact(
   who: Who,
@@ -228,27 +281,69 @@ async function attachContact(
   c: { email: string | null; name: string | null; phone: string | null },
   listing: Listing,
 ): Promise<Attached & { reused: boolean }> {
-  // Any contact with this email, wherever it's listed.
-  const [existing] = c.email
-    ? await db
-        .select({ id: contacts.id })
-        .from(contacts)
-        .where(sql`lower(${contacts.email}) = ${c.email}`)
-    : [];
-
   const attached = await asUser(who.userId, async (tx) => {
+    // Any contact with this email, wherever it's listed.
+    const [existing] = c.email
+      ? await tx
+          .select({ id: contacts.id, user_id: contacts.user_id })
+          .from(contacts)
+          .where(sql`lower(${contacts.email}) = ${c.email}`)
+      : [];
     if (existing) {
-      return attach(tx, who, locationId, existing.id, c, listing);
+      if (!(await mayReuse(tx, who, locationId, existing))) {
+        throw new Abort(EMAIL_REFUSED);
+      }
+      return {
+        ...(await attach(tx, who, locationId, existing.id, c, listing)),
+        reused: true,
+      };
+    }
+    if (
+      !who.editor &&
+      c.email &&
+      (await isSomeoneElsesEmail(tx, who, c.email))
+    ) {
+      throw new Abort(EMAIL_REFUSED);
     }
     const [{ id }] = await tx
       .insert(contacts)
       .values(c)
       .returning({ id: contacts.id });
-    return attach(tx, who, locationId, id, c, listing);
+    return {
+      ...(await attach(tx, who, locationId, id, c, listing)),
+      reused: false,
+    };
   });
 
-  if (!existing && c.email) await claimByEmail(c.email);
-  return { ...attached, reused: Boolean(existing) };
+  if (!attached.reused && c.email) await claimByEmail(c.email);
+  return attached;
+}
+
+/**
+ * Whether `who` may link this existing contact (see attachContact). One that's
+ * already on this location passes: they see it anyway, and attach() says so.
+ */
+async function mayReuse(
+  tx: Tx,
+  who: Who,
+  locationId: string,
+  contact: { id: string; user_id: string | null },
+): Promise<boolean> {
+  if (who.editor || contact.user_id === who.userId) return true;
+  const theirs = await tx
+    .select({ location_id: locationContacts.location_id })
+    .from(locationContacts)
+    .innerJoin(
+      locationOwners,
+      and(
+        eq(locationOwners.location_id, locationContacts.location_id),
+        eq(locationOwners.user_id, who.userId),
+      ),
+    )
+    .where(eq(locationContacts.contact_id, contact.id));
+  return contact.user_id
+    ? theirs.some((l) => l.location_id === locationId)
+    : theirs.length > 0;
 }
 
 /**
@@ -361,11 +456,14 @@ export async function addPerson(
       }
       if (held) {
         notes.push(
-          'Their saved details differ from what you entered, so those aren’t public yet — use Edit to choose what to show.',
+          held === 'editor'
+            ? 'Their details aren’t public: ask a site editor to show them.'
+            : 'Their saved details differ from what you entered, so those aren’t public yet — use Edit to choose what to show.',
         );
       }
     }
   } catch (err) {
+    if (err instanceof Abort) return err.state;
     return writeError(err);
   }
 
@@ -614,8 +712,9 @@ async function setListing(
  * The row editor: how this location lists a contact (primary, role, what's
  * public) and — when the form sends `details=1` — the contact's own details.
  *
- * Listing: anyone who can edit the location (editors, owners). See
- * setListing for primary.
+ * Listing: anyone who can edit the location (editors, owners), but showing
+ * more of the contact's own details needs mayPublish. See setListing for
+ * primary.
  *
  * Details: editors any contact; owners unclaimed contacts on only their
  * locations (mayEdit). A claimed email mirrors the account's
@@ -645,6 +744,43 @@ export async function saveContact(
         throw new Abort(BAD_ROLE);
       }
 
+      const [before] = await tx
+        .select({
+          email: contacts.email,
+          public_name: locationContacts.public_name,
+          show_name: locationContacts.show_name,
+          show_email: locationContacts.show_email,
+          show_phone: locationContacts.show_phone,
+          publishable: mayPublish(who),
+        })
+        .from(locationContacts)
+        .innerJoin(contacts, eq(locationContacts.contact_id, contacts.id))
+        .where(
+          and(
+            eq(locationContacts.location_id, locationId),
+            eq(locationContacts.contact_id, contactId),
+          ),
+        );
+      if (!before) throw new Abort(NOT_ALLOWED);
+      if (!before.publishable) {
+        const shown = newlyExposed(before, listing);
+        if (shown.length) {
+          throw new Abort(
+            shown.includes('name')
+              ? {
+                  status: 'error',
+                  message:
+                    'Enter a name to show. Only a site editor can make their real name public.',
+                  field: 'public_name',
+                }
+              : {
+                  status: 'error',
+                  message: `Only a site editor can make their ${shown.join(' and ')} public.`,
+                },
+          );
+        }
+      }
+
       if (details) {
         const { name, phone, email } = details;
         const updated = await tx
@@ -672,6 +808,15 @@ export async function saveContact(
               'Not allowed — this contact is on other locations or linked to an account.',
           });
         }
+        // After the update, so it's only reached by someone who may edit them.
+        if (
+          !who.editor &&
+          email &&
+          email !== before.email?.toLowerCase() &&
+          (await isSomeoneElsesEmail(tx, who, email))
+        ) {
+          throw new Abort(EMAIL_REFUSED);
+        }
       }
 
       const { saved, replaced: previous } = await setListing(
@@ -687,6 +832,7 @@ export async function saveContact(
     if (err instanceof Abort) return err.state;
     const { code, constraint } = pgCode(err);
     if (code === '23505' && constraint === 'contacts_email_key') {
+      if (!who.editor) return EMAIL_REFUSED;
       return {
         status: 'error',
         message:

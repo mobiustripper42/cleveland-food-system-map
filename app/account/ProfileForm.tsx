@@ -43,8 +43,8 @@ export function ProfileForm({
           Contact info
         </h2>
         <p className="text-sm text-muted-foreground">
-          Shown to site editors and to owners of locations that list you — never
-          on the public map.
+          Shown to site editors and to owners of locations that list you. A
+          location may also show your name, email, or phone publicly.
         </p>
       </div>
 
