@@ -6,6 +6,7 @@ import { CategoryIcon } from './category-icon';
 import EditLink from './edit-link';
 import { OpenStatus } from './open-status';
 import { PlotsBadge } from './plots-badge';
+import { ProgramBadges } from './program-badges';
 import { SproutBadge } from './sprout-badge';
 
 /** Non-published rows have no public page; their name opens the editor. */
@@ -60,6 +61,7 @@ export function LocationTile({
           <CategoryLabel location={location} />
           <SproutBadge location={location} />
           <PlotsBadge location={location} />
+          <ProgramBadges location={location} />
           <StatusBadge location={location} />
         </span>
         <h2 className="text-base font-semibold leading-snug">
@@ -110,6 +112,7 @@ export function LocationRow({
         <CategoryLabel location={location} />
         <SproutBadge location={location} />
         <PlotsBadge location={location} />
+        <ProgramBadges location={location} />
         <StatusBadge location={location} />
       </span>
       {location.address && (

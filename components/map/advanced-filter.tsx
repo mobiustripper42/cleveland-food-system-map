@@ -14,7 +14,12 @@ import {
   type AdvancedFilters,
   type PlotFilter,
 } from '@/lib/browse';
-import { SPROUT_LABEL } from '@/lib/locations';
+import {
+  PAYMENT_PROGRAM_KEYS,
+  PAYMENT_PROGRAMS,
+  type PaymentProgram,
+  SPROUT_LABEL,
+} from '@/lib/locations';
 import { cn } from '@/lib/utils';
 
 const PLOT_FILTER_LABELS: Record<PlotFilter, string> = {
@@ -59,7 +64,7 @@ export function AdvancedFilterButton({
   );
 }
 
-/** Sprout, plots, ward. Rendered only while open. */
+/** Benefits, Sprout, plots, ward. Rendered only while open. */
 export function AdvancedFilterPanel({
   id,
   value,
@@ -85,6 +90,15 @@ export function AdvancedFilterPanel({
     });
   }
 
+  function toggleProgram(p: PaymentProgram) {
+    const on = value.programs.includes(p);
+    set({
+      programs: PAYMENT_PROGRAM_KEYS.filter((x) =>
+        x === p ? !on : value.programs.includes(x),
+      ),
+    });
+  }
+
   return (
     <div
       id={id}
@@ -92,6 +106,33 @@ export function AdvancedFilterPanel({
       aria-label="More filters"
       className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-border bg-background px-3 py-2"
     >
+      <div className="flex flex-wrap items-center gap-2">
+        <span id={`${uid}-programs`} className="text-sm text-muted-foreground">
+          Accepts
+        </span>
+        {/* Separate buttons, not TOGGLE_GROUP: four wrap on a phone. */}
+        <div
+          role="group"
+          aria-labelledby={`${uid}-programs`}
+          className="flex flex-wrap gap-2 text-sm"
+        >
+          {PAYMENT_PROGRAM_KEYS.map((p) => (
+            <button
+              key={p}
+              type="button"
+              aria-pressed={value.programs.includes(p)}
+              onClick={() => toggleProgram(p)}
+              className={cn(
+                toggleClass(value.programs.includes(p)),
+                'rounded-md border border-input',
+              )}
+            >
+              {PAYMENT_PROGRAMS[p].label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="flex min-h-11 items-center gap-3">
         <input
           id={`${uid}-sprout`}

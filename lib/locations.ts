@@ -8,10 +8,12 @@ import type {
   contactRole,
   locations,
   locationStatus,
+  paymentPrograms,
   plotAvailability,
 } from '@/lib/db/schema';
 import type { Category } from '@/lib/types';
 import { STATE_PATTERN, ZIP_PATTERN } from './address';
+import { clevelandDay } from './events';
 
 export type LocationStatus = (typeof locationStatus.enumValues)[number];
 
@@ -58,6 +60,43 @@ export const PLOT_BADGE_LABELS: Record<PlotAvailability, string> = {
   no: 'No plots available',
   waitlist: 'Plot waitlist',
 };
+
+export type PaymentProgram = (typeof paymentPrograms)[number];
+
+/**
+ * Benefit programs, in display order. Markets and farms only
+ * (`locations.payment_programs`). The one place their names live. No amounts:
+ * the match and its cap change by season.
+ */
+export const PAYMENT_PROGRAMS: Record<
+  PaymentProgram,
+  { label: string; help: string }
+> = {
+  snap: {
+    label: 'SNAP / EBT',
+    help: 'Takes Ohio Direction / EBT cards.',
+  },
+  produce_perks: {
+    label: 'Produce Perks',
+    help: 'Extra money for fruits and vegetables when you pay with SNAP.',
+  },
+  wic: {
+    label: 'WIC',
+    help: 'Takes WIC farmers market benefits.',
+  },
+  senior_fmnp: {
+    label: 'Senior vouchers',
+    help: 'Takes Senior Farmers’ Market Nutrition Program benefits.',
+  },
+};
+
+export const PAYMENT_PROGRAM_KEYS = Object.keys(
+  PAYMENT_PROGRAMS,
+) as PaymentProgram[];
+
+/** Gardens don't sell. */
+export const takesPrograms = (category: string) =>
+  category === 'market' || category === 'farm';
 
 export const CATEGORIES = Object.keys(CATEGORY_LABELS) as Category[];
 
@@ -120,6 +159,8 @@ export const LOCATION_FIELDS = [
   'status',
   'sprout',
   'plots',
+  'payment_programs',
+  'programs_verified_on',
   'lat',
   'lng',
   'street',
@@ -216,6 +257,33 @@ export function parseLocationForm(formData: FormData): ParseResult {
   const plots =
     category === 'garden' && isKey(PLOT_LABELS, plotsRaw) ? plotsRaw : null;
 
+  // Markets and farms only (locations_programs_not_garden).
+  const pickedPrograms = takesPrograms(category)
+    ? formData.getAll('payment_programs')
+    : [];
+  const payment_programs = PAYMENT_PROGRAM_KEYS.filter((p) =>
+    pickedPrograms.includes(p),
+  );
+  if (
+    payment_programs.includes('produce_perks') &&
+    !payment_programs.includes('snap')
+  ) {
+    errors.payment_programs = `${PAYMENT_PROGRAMS.produce_perks.label} needs ${PAYMENT_PROGRAMS.snap.label} too.`;
+  }
+  const programs_verified_on = payment_programs.length
+    ? str('programs_verified_on')
+    : null;
+  if (programs_verified_on !== null) {
+    if (
+      programs_verified_on.length !== 10 ||
+      !isEstablishedDate(programs_verified_on)
+    ) {
+      errors.programs_verified_on = 'Pick the day this was confirmed.';
+    } else if (programs_verified_on > clevelandDay(new Date().toISOString())) {
+      errors.programs_verified_on = 'Can’t be in the future.';
+    }
+  }
+
   const lat = coord('lat', 90);
   const lng = coord('lng', 180);
   if (!errors.lat && !errors.lng && (lat === null) !== (lng === null)) {
@@ -258,6 +326,8 @@ export function parseLocationForm(formData: FormData): ParseResult {
       status: status as LocationStatus,
       sprout,
       plots,
+      payment_programs,
+      programs_verified_on,
       lat,
       lng,
       street,

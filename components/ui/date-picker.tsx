@@ -37,6 +37,7 @@ export function DatePicker({
   value,
   onChange,
   min,
+  max,
   placeholder = 'Pick a date',
   invalid,
   describedBy,
@@ -46,6 +47,8 @@ export function DatePicker({
   onChange: (day: string) => void;
   /** Earliest pickable day, 'YYYY-MM-DD'. */
   min?: string;
+  /** Latest pickable day, 'YYYY-MM-DD'. */
+  max?: string;
   placeholder?: string;
   invalid?: boolean;
   describedBy?: string;
@@ -53,6 +56,7 @@ export function DatePicker({
   const [open, setOpen] = useState(false);
   const selected = toDate(value);
   const minDate = min ? toDate(min) : undefined;
+  const maxDate = max ? toDate(max) : undefined;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -79,7 +83,10 @@ export function DatePicker({
           autoFocus
           selected={selected}
           defaultMonth={selected ?? minDate}
-          disabled={minDate ? { before: minDate } : undefined}
+          disabled={[
+            ...(minDate ? [{ before: minDate }] : []),
+            ...(maxDate ? [{ after: maxDate }] : []),
+          ]}
           onSelect={(d) => {
             if (!d) return; // Re-picking the selected day keeps it.
             onChange(toDay(d));
