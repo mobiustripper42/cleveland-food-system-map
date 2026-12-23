@@ -1,6 +1,7 @@
 import 'server-only';
 import sanitizeHtml from 'sanitize-html';
 import { CONTENT_FONT_SIZES, DEFAULT_FONT_SIZE } from './content-sections';
+import { sectionLinkAttribs } from './section-link';
 
 // Editor-authored HTML. Editors are trusted, but accounts get phished: no
 // scripts, iframes, styles, event handlers, or editor-chosen classes (styling
@@ -257,10 +258,7 @@ const PROFILES = {
     transformTags: {
       a: (tagName, attribs) => ({
         tagName,
-        attribs:
-          attribs.target === '_blank'
-            ? { ...attribs, rel: 'noopener noreferrer' }
-            : attribs,
+        attribs: sectionLinkAttribs(attribs),
       }),
     },
   },

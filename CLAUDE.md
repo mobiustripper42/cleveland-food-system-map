@@ -59,6 +59,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── db/               # Drizzle: schema.ts, auth-schema.ts (BetterAuth tables), index.ts (server-only client), queries.ts, users.ts, contacts.ts (contact ↔ user linking)
 │   ├── sections.ts       # SECTION_KEYS for site_sections (server-only)
 │   ├── rich-text.ts      # sanitize-html allowlists per use (`section`, `location`), sanitizeContent/contentPlainText for content sections, extractLinks (server-only)
+│   ├── section-link.ts   # sectionLinkAttribs — target/rel rule for links in site sections (pure, tested)
 │   ├── eventbrite.ts     # Eventbrite import (server-only): syncLocation, syncableLocationIds, describeSync
 │   ├── events.ts         # EVENT_LIMITS, parseEventForm, parseEventbriteOrganizer, Cleveland-time datetime-local ⇄ ISO (localInputToIso, isoToLocalInput, clevelandDay) (client + server)
 │   ├── content-sections.ts # location content sections (`about`, `history`): labels, help, text sizes, max length (client + server)
@@ -327,7 +328,7 @@ Open items from the Dec 2026 review:
 - [x] HTTP security headers in `next.config.ts` (frame-ancestors, nosniff, HSTS, Referrer/Permissions-Policy, report-only CSP) (#88)
 - [x] Persistent BetterAuth rate limiting (`storage: 'database'`, stricter OTP send / sign-in rules) (#89)
 - [x] Bound presigned upload size + global stray sweep (#90)
-- [ ] Hygiene: pin `next`; `section` profile keeps arbitrary `<a target>` (#91)
+- [x] Hygiene: pin `next`; `section` profile keeps arbitrary `<a target>` (#91)
 
 ---
 
