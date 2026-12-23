@@ -83,7 +83,6 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── contact-token.ts  # contact-form timing token (HMAC on BETTER_AUTH_SECRET; <3s or >24h = bot); getContactFormProps() = token + session defaults, per request
 │   ├── send-limits.ts    # limits on emails sent: takeContactSlot (5/hour per IP, 20/day per recipient), takeCodeSlot (10/hour per address; server-only)
 │   ├── client-ip.ts      # clientIp — rightmost public X-Forwarded-For address, IPv6 as /64 (tested)
-│   ├── security-headers.ts # HTTP security headers + CSP (pure; used by next.config.ts, tested)
 │   ├── json-ld.ts        # jsonLdHtml — the only safe way to inline JSON in a <script>
 │   └── utils.ts
 ├── proxy.ts              # Next 16 proxy (formerly middleware) — default-deny, optimistic session-cookie check
@@ -311,10 +310,11 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 
 - Inline JSON in a `<script>` (JSON-LD) goes through `jsonLdHtml` (`lib/json-ld.ts`), never raw `JSON.stringify`.
   Owners write `name`/About, so a raw `</script>` there is stored XSS that runs as any editor who views the page
-- HTTP headers: `lib/security-headers.ts`, applied to every path in `next.config.ts`, fixed at build time (needs the `R2_*` vars then).
+- HTTP headers: in `next.config.ts` for every path, fixed at build time (needs the `R2_*` vars then).
   Enforced: no framing, `base-uri`, `object-src`, nosniff, HSTS, referrer and permissions policies. The full CSP is report-only
   (browser console; no collector) — a new outside origin must be added to it. No nonces: they don't work with prerendered pages,
-  so the CSP doesn't stop injected inline script
+  so the CSP doesn't stop injected inline script.
+  Never import project files into `next.config.ts`: SiteGround's build can't load them (`lib/next-config.test.ts` checks)
 
 Open items from the Dec 2026 review:
 
