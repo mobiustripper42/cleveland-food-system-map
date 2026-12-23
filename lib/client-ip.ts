@@ -3,18 +3,28 @@
  */
 import { BlockList, isIP } from 'node:net';
 
-// Addresses a proxy on our side of the internet has, never a visitor.
+/**
+ * Addresses a proxy on our side of the internet has, never a visitor. Also
+ * BetterAuth's trusted proxies (lib/auth.ts), so both find the same visitor.
+ */
+export const INTERNAL_RANGES = [
+  '0.0.0.0/8',
+  '10.0.0.0/8',
+  '100.64.0.0/10',
+  '127.0.0.0/8',
+  '169.254.0.0/16',
+  '172.16.0.0/12',
+  '192.168.0.0/16',
+  '::/127', // :: and ::1
+  'fc00::/7',
+  'fe80::/10',
+];
+
 const internal = new BlockList();
-internal.addSubnet('0.0.0.0', 8, 'ipv4');
-internal.addSubnet('10.0.0.0', 8, 'ipv4');
-internal.addSubnet('100.64.0.0', 10, 'ipv4');
-internal.addSubnet('127.0.0.0', 8, 'ipv4');
-internal.addSubnet('169.254.0.0', 16, 'ipv4');
-internal.addSubnet('172.16.0.0', 12, 'ipv4');
-internal.addSubnet('192.168.0.0', 16, 'ipv4');
-internal.addSubnet('::', 127, 'ipv6'); // :: and ::1
-internal.addSubnet('fc00::', 7, 'ipv6');
-internal.addSubnet('fe80::', 10, 'ipv6');
+for (const range of INTERNAL_RANGES) {
+  const [net, bits] = range.split('/');
+  internal.addSubnet(net, Number(bits), net.includes(':') ? 'ipv6' : 'ipv4');
+}
 
 /** `1.2.3.4:80` and `[2001:db8::1]:80` without the port; IPv4 in IPv6 as IPv4. */
 function bare(entry: string): string {
