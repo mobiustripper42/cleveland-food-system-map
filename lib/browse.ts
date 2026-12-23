@@ -1,15 +1,17 @@
 /**
  * /locations URL state: ?category=garden&status=draft&q=oak&view=list, plus
  * ?open=1 (open today) and the advanced filters
- * ?sprout=1&ward=5&plots=yes&plots=waitlist.
+ * ?sprout=1&ward=5&plots=yes&plots=waitlist&accepts=snap.
  * Client + server safe. Defaults are omitted from the URL. `status` only
  * matters to users with non-published rows; the list ignores it otherwise.
  */
 import { type HoursNow, type HoursRow, isOpenToday } from '@/lib/hours';
 import {
   CATEGORIES,
+  PAYMENT_PROGRAM_KEYS,
   STATUSES,
   type LocationStatus,
+  type PaymentProgram,
   type PlotAvailability,
 } from '@/lib/locations';
 import type { Category } from '@/lib/types';
@@ -31,6 +33,8 @@ export type AdvancedFilters = {
   ward: number | null;
   /** Only gardens with one of these plot answers; [] = any. */
   plots: PlotFilter[];
+  /** Only places accepting at least one of these; [] = any. */
+  programs: PaymentProgram[];
 };
 
 export const NO_ADVANCED: AdvancedFilters = {
@@ -38,11 +42,22 @@ export const NO_ADVANCED: AdvancedFilters = {
   sprout: false,
   ward: null,
   plots: [],
+  programs: [],
 };
 
 /** How many panel filters are on (the button's badge); not "Open today". */
-export function advancedCount({ sprout, ward, plots }: AdvancedFilters) {
-  return Number(sprout) + Number(ward !== null) + Number(plots.length > 0);
+export function advancedCount({
+  sprout,
+  ward,
+  plots,
+  programs,
+}: AdvancedFilters) {
+  return (
+    Number(sprout) +
+    Number(ward !== null) +
+    Number(plots.length > 0) +
+    Number(programs.length > 0)
+  );
 }
 
 /**
@@ -55,14 +70,17 @@ export function matchesAdvanced(
     ward: number | null;
     plots: PlotAvailability | null;
     schedules: HoursRow[];
+    payment_programs: PaymentProgram[];
   },
-  { openToday, sprout, ward, plots }: AdvancedFilters,
+  { openToday, sprout, ward, plots, programs }: AdvancedFilters,
   now: HoursNow | null,
 ): boolean {
   if (openToday && now && !isOpenToday(l.schedules, now)) return false;
   if (sprout && !l.sprout) return false;
   if (ward !== null && l.ward !== ward) return false;
   if (plots.length && !(plots as PlotAvailability[]).includes(l.plots!))
+    return false;
+  if (programs.length && !programs.some((p) => l.payment_programs.includes(p)))
     return false;
   return true;
 }
@@ -107,6 +125,7 @@ export function parseBrowseParams(params: Params): BrowseState {
   const view = all(params.view)[0];
   const ward = Number(all(params.ward)[0]);
   const pickedPlots = all(params.plots).flatMap((p) => p.split(','));
+  const pickedPrograms = all(params.accepts).flatMap((p) => p.split(','));
   return {
     categories: categories.length ? categories : CATEGORIES,
     statuses: statuses.length ? statuses : DEFAULT_STATUSES,
@@ -117,6 +136,7 @@ export function parseBrowseParams(params: Params): BrowseState {
       sprout: all(params.sprout)[0] === '1',
       ward: Number.isInteger(ward) && ward >= 1 && ward <= 99 ? ward : null,
       plots: PLOT_FILTERS.filter((p) => pickedPlots.includes(p)),
+      programs: PAYMENT_PROGRAM_KEYS.filter((p) => pickedPrograms.includes(p)),
     },
   };
 }
@@ -147,6 +167,7 @@ export function browseQuery({
   if (advanced.ward !== null) sp.set('ward', String(advanced.ward));
   for (const p of PLOT_FILTERS)
     if (advanced.plots.includes(p)) sp.append('plots', p);
+  for (const p of advanced.programs) sp.append('accepts', p);
   const s = sp.toString();
   return s ? `?${s}` : '';
 }

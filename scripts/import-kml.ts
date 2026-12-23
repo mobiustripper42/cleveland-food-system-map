@@ -505,6 +505,9 @@ async function writeRecords(
             // Gardens only: kept unless the KML moves it out of `garden`.
             sprout: sql`${locations.sprout} and excluded.category = 'garden'`,
             plots: sql`case when excluded.category = 'garden' then ${locations.plots} end`,
+            // The reverse: never on gardens.
+            payment_programs: sql`case when excluded.category = 'garden' then '{}'::text[] else ${locations.payment_programs} end`,
+            programs_verified_on: sql`case when excluded.category <> 'garden' then ${locations.programs_verified_on} end`,
             street: sql`excluded.street`,
             city: sql`excluded.city`,
             state: sql`excluded.state`,
