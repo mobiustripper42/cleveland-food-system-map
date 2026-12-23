@@ -465,8 +465,8 @@ export const locationContacts = pgTable(
   ],
 );
 
-// Contact-form rate limits (lib/contact-limit.ts): messages counted per sender
-// IP and per recipient until expires_at. `key` is an HMAC, never the address.
+// Limits on emails sent (lib/send-limits.ts): contact messages counted per
+// sender IP and per recipient, sign-in codes per address, until expires_at. `key` is an HMAC, never the address.
 // Expired rows are deleted on the next message.
 export const contactLimits = pgTable(
   'contact_limits',

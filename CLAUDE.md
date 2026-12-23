@@ -81,7 +81,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── contact-listing.ts # exposed/newlyExposed — which of a contact's own details a listing makes public (pure, client + server; tested)
 │   ├── contact.ts        # CONTACT_LIMITS, contactHref (client + server)
 │   ├── contact-token.ts  # contact-form timing token (HMAC on BETTER_AUTH_SECRET; <3s or >24h = bot); getContactFormProps() = token + session defaults, per request
-│   ├── contact-limit.ts  # contact-form rate limits: takeContactSlot (5/hour per IP, 20/day per recipient; server-only)
+│   ├── send-limits.ts    # limits on emails sent: takeContactSlot (5/hour per IP, 20/day per recipient), takeCodeSlot (10/hour per address; server-only)
 │   ├── client-ip.ts      # clientIp — rightmost public X-Forwarded-For address, IPv6 as /64 (tested)
 │   ├── security-headers.ts # HTTP security headers + CSP (pure; used by next.config.ts, tested)
 │   ├── json-ld.ts        # jsonLdHtml — the only safe way to inline JSON in a <script>
@@ -121,9 +121,9 @@ Pre-baseline history sits in `drizzle-archive/` (Supabase-only, never run).
 | `location_owners`                                       | locations ↔ BetterAuth `user` — non-editors who may edit that location's content (not status). Managed on `/locations/<id>/edit` (People) |
 | `events`                                                | One-off events: `title`, `description` (rich text, stored like `about`), `starts_at`/`ends_at` (timestamptz, end ≥ start), `cancelled` (stays listed, flagged). `location_id` null = site-wide (editor-only, `events_site_editor_only` trigger). Public once saved if the location is published; hard deletes OK. `source` (`manual \| eventbrite`) + `external_id` (unique together) + `external_url`: imported rows are a read-only mirror; `hidden` (imported only) keeps one off public pages |
 | `site_sections`                                         | Editor HTML per page slot (`key` PK: `top`, `footer`). Public read; sanitized on save and render. No delete — empty hides           |
-| `contact_limits`                                        | Contact-form rate-limit counters: `key` (HMAC of IP or recipient, never the address), `count`, `expires_at`. No audit columns; expired rows are deleted on the next message |
+| `contact_limits`                                        | Email-sending counters (contact form, sign-in codes): `key` (HMAC of IP or address, never the value), `count`, `expires_at`. No audit columns; expired rows are deleted on the next message |
 | `editors`                                               | Allowlist of BetterAuth `user` ids — managed at `/admin/editors` or `npm run add-editor -- <email>`                                 |
-| `user`, `session`, `account`, `verification`, `passkey` | BetterAuth tables (`lib/db/auth-schema.ts`, camelCase TS keys). Server only — never reach a page or the client |
+| `user`, `session`, `account`, `verification`, `passkey`, `rate_limit` | BetterAuth tables (`lib/db/auth-schema.ts`, camelCase TS keys). Server only — never reach a page or the client |
 
 - Primary keys are KSUIDs from `public.gen_ksuid()` (DB default)
 - `created_at/by`, `updated_at/by` are set by the `set_audit_fields` trigger; client values are ignored
@@ -216,6 +216,9 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 - Every emailed thing is a code via the `emailOTP` plugin, sent with Resend (`lib/email.ts`; `EMAIL_FROM`
   must be on a Resend-verified domain): sign-in, password-account verification
   (`requireEmailVerification`), password reset. No links
+- Rate limits: BetterAuth's, in `rate_limit` (production builds only): 10 per 15 min per IP and path for codes and passwords.
+  No visitor IP → one shared count, 20× looser. Codes are also capped at 10/hour per address, in dev too: a `before` hook over `CODE_PATHS` —
+  add any new endpoint that emails a code there
 - Account linking: Google only (verified emails). Unverified local accounts never get linked, and a code
   sign-in on one revokes its unproven password — blocks pre-registration takeover. Don't loosen
   `requireLocalEmailVerified` or trust Facebook
@@ -299,7 +302,7 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 - Contact form (`components/contact-form.tsx`, action in `app/(site)/contact/`; per location on its page's Contact tab): mails the location's primary contact (`getContactRecipient`, private email
   included — mailer only, never rendered), else every verified editor (`getEditorEmails`). Sender is Reply-To. Spam:
   honeypot `website` field + timing token; trapped submits get a fake "sent".
-  Rate limits (`lib/contact-limit.ts`) count only valid messages, and over the limit the sender is told — don't make it silent
+  Rate limits (`lib/send-limits.ts`) count only valid messages, and over the limit the sender is told — don't make it silent
 - Unauthenticated access: `proxy.ts` is default-deny; public routes are allowlisted there
 
 ---
@@ -318,7 +321,7 @@ Open items from the Dec 2026 review:
 - [x] Owners can read/publish any contact's PII by email (`attachContact` links claimed contacts; owners can set `show_*`) (#86)
 - [x] Rate-limit the contact form (token replayable 24h, no per-IP/recipient limit) (#87)
 - [x] HTTP security headers in `next.config.ts` (frame-ancestors, nosniff, HSTS, Referrer/Permissions-Policy, report-only CSP) (#88)
-- [ ] Persistent BetterAuth rate limiting (`storage: 'database'`, stricter OTP send / sign-in rules) (#89)
+- [x] Persistent BetterAuth rate limiting (`storage: 'database'`, stricter OTP send / sign-in rules) (#89)
 - [ ] Bound presigned upload size + global stray sweep (R2 signed content-length unverified) (#90)
 - [ ] Hygiene: pin `next`; `section` profile keeps arbitrary `<a target>` (#91)
 

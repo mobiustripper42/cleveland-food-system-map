@@ -10,6 +10,7 @@
  * and OAuth tokens must never reach a page, the client, or a hosted data API.
  */
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -73,6 +74,15 @@ export const account = pgTable(
   },
   (table) => [index('account_userId_idx').on(table.userId)],
 );
+
+// Requests per IP and path (`key` = `<ip>|<path>`), pruned by BetterAuth. The
+// adapter can't count without the `id` column.
+export const rateLimit = pgTable('rate_limit', {
+  id: text('id').primaryKey(),
+  key: text('key').notNull().unique(),
+  count: integer('count').notNull(),
+  lastRequest: bigint('last_request', { mode: 'number' }).notNull(),
+});
 
 export const verification = pgTable(
   'verification',

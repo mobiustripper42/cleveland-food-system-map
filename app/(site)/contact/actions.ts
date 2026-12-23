@@ -3,7 +3,7 @@
 import { headers } from 'next/headers';
 import { clientIp } from '@/lib/client-ip';
 import { CONTACT_LIMITS } from '@/lib/contact';
-import { takeContactSlot } from '@/lib/contact-limit';
+import { takeContactSlot } from '@/lib/send-limits';
 import { checkFormToken } from '@/lib/contact-token';
 import {
   getContactRecipient,
