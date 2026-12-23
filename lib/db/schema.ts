@@ -464,3 +464,19 @@ export const locationContacts = pgTable(
       .where(sql`${t.is_primary}`),
   ],
 );
+
+// Contact-form rate limits (lib/contact-limit.ts): messages counted per sender
+// IP and per recipient until expires_at. `key` is an HMAC, never the address.
+// Expired rows are deleted on the next message.
+export const contactLimits = pgTable(
+  'contact_limits',
+  {
+    key: text('key').primaryKey(),
+    count: integer('count').notNull(),
+    expires_at: timestamp('expires_at', {
+      withTimezone: true,
+      mode: 'string',
+    }).notNull(),
+  },
+  (t) => [index('contact_limits_expires_at_idx').on(t.expires_at)],
+);
