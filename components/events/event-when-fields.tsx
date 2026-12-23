@@ -7,14 +7,9 @@ import { fieldClass } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatTime } from '@/lib/format';
 import { clevelandDay, isoToLocalInput } from '@/lib/events';
+import { timeOptions, TIMES } from '@/lib/time-options';
 
 const pad = (n: number) => String(n).padStart(2, '0');
-
-/** Every 15 minutes, 'HH:MM'. */
-const TIMES = Array.from(
-  { length: 96 },
-  (_, i) => `${pad(Math.floor(i / 4))}:${pad((i % 4) * 15)}`,
-);
 
 const minutesOf = (t: string) => {
   const [h, m] = t.split(':').map(Number);
@@ -42,11 +37,6 @@ function durationLabel(mins: number) {
   const hrs = h ? `${h} ${h === 1 ? 'hr' : 'hrs'}` : '';
   const min = m ? `${m} min` : '';
   return `(${[hrs, min].filter(Boolean).join(' ')})`;
-}
-
-/** The grid plus a saved off-grid value (e.g. 9:10), in order. */
-function timeOptions(current: string) {
-  return TIMES.includes(current) ? TIMES : [...TIMES, current].sort();
 }
 
 const LATEST = TIMES[TIMES.length - 1];

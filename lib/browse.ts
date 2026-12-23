@@ -1,9 +1,11 @@
 /**
  * /locations URL state: ?category=garden&status=draft&q=oak&view=list, plus
- * the advanced filters ?sprout=1&ward=5&plots=yes&plots=waitlist.
+ * ?open=1 (open today) and the advanced filters
+ * ?sprout=1&ward=5&plots=yes&plots=waitlist.
  * Client + server safe. Defaults are omitted from the URL. `status` only
  * matters to users with non-published rows; the list ignores it otherwise.
  */
+import { type HoursNow, type HoursRow, isOpenToday } from '@/lib/hours';
 import {
   CATEGORIES,
   STATUSES,
@@ -19,8 +21,10 @@ export const PLOT_FILTERS = [
 ] as const satisfies readonly PlotAvailability[];
 export type PlotFilter = (typeof PLOT_FILTERS)[number];
 
-/** Filters behind the "Filters" button on the map and the list. */
+/** Filters beyond category and search: "Open today" + the "Filters" panel. */
 export type AdvancedFilters = {
+  /** Only places listed as open now or later today. */
+  openToday: boolean;
   /** Only gardens in the Sprout program. */
   sprout: boolean;
   /** Only this council ward; null = any. */
@@ -30,27 +34,45 @@ export type AdvancedFilters = {
 };
 
 export const NO_ADVANCED: AdvancedFilters = {
+  openToday: false,
   sprout: false,
   ward: null,
   plots: [],
 };
 
-/** How many advanced filters are on (the button's badge). */
+/** How many panel filters are on (the button's badge); not "Open today". */
 export function advancedCount({ sprout, ward, plots }: AdvancedFilters) {
   return Number(sprout) + Number(ward !== null) + Number(plots.length > 0);
 }
 
-/** One rule for the map and the list, like matchesQuery. */
+/**
+ * One rule for the map and the list, like matchesQuery. `now` is null until
+ * the browser knows the time (useClevelandNow): "Open today" waits for it.
+ */
 export function matchesAdvanced(
-  l: { sprout: boolean; ward: number | null; plots: PlotAvailability | null },
-  { sprout, ward, plots }: AdvancedFilters,
+  l: {
+    sprout: boolean;
+    ward: number | null;
+    plots: PlotAvailability | null;
+    schedules: HoursRow[];
+  },
+  { openToday, sprout, ward, plots }: AdvancedFilters,
+  now: HoursNow | null,
 ): boolean {
+  if (openToday && now && !isOpenToday(l.schedules, now)) return false;
   if (sprout && !l.sprout) return false;
   if (ward !== null && l.ward !== ward) return false;
   if (plots.length && !(plots as PlotAvailability[]).includes(l.plots!))
     return false;
   return true;
 }
+
+/**
+ * Markets and farms with no hours, among places passing every other filter:
+ * what "Open today" can't answer for. Gardens rarely keep hours.
+ */
+export const isUnlisted = (l: { category: Category; schedules: HoursRow[] }) =>
+  l.category !== 'garden' && l.schedules.length === 0;
 
 /** Distinct wards among these locations, ascending (the ward dropdown). */
 export function wardsIn(locations: { ward: number | null }[]): number[] {
@@ -91,6 +113,7 @@ export function parseBrowseParams(params: Params): BrowseState {
     q: (all(params.q)[0] ?? '').slice(0, 200),
     view: VIEWS.includes(view as BrowseView) ? (view as BrowseView) : 'tiles',
     advanced: {
+      openToday: all(params.open)[0] === '1',
       sprout: all(params.sprout)[0] === '1',
       ward: Number.isInteger(ward) && ward >= 1 && ward <= 99 ? ward : null,
       plots: PLOT_FILTERS.filter((p) => pickedPlots.includes(p)),
@@ -119,6 +142,7 @@ export function browseQuery({
   }
   if (q.trim()) sp.set('q', q.trim());
   if (view !== 'tiles') sp.set('view', view);
+  if (advanced.openToday) sp.set('open', '1');
   if (advanced.sprout) sp.set('sprout', '1');
   if (advanced.ward !== null) sp.set('ward', String(advanced.ward));
   for (const p of PLOT_FILTERS)

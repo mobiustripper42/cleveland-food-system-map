@@ -2,7 +2,17 @@
 import { clevelandDay, EVENT_TIME_ZONE } from '@/lib/events';
 import type { Location, MarketSchedule } from '@/lib/types';
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** Indexed by `day_of_week` (0 = Sunday). */
+export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+export const WEEKDAYS_LONG = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+];
 
 // 'HH:MM:SS' → '8 AM' / '12:30 PM'
 export function formatTime(t: string): string {
@@ -37,7 +47,7 @@ export function formatEstablished(v: string): string {
 
 /** 'Sat 8 AM–12 PM (Jun 7 – Oct 25) · notes' */
 export function formatSchedule(s: MarketSchedule): string {
-  const hours = `${DAYS[s.day_of_week]} ${formatTime(s.opens_at)}–${formatTime(s.closes_at)}`;
+  const hours = `${WEEKDAYS[s.day_of_week]} ${formatTime(s.opens_at)}–${formatTime(s.closes_at)}`;
   const season =
     s.season_start && s.season_end
       ? ` (${formatDate(s.season_start)} – ${formatDate(s.season_end)})`
@@ -47,7 +57,7 @@ export function formatSchedule(s: MarketSchedule): string {
 
 /** 'Sat 8 AM–12 PM' — hours only, for compact cards. */
 export function formatScheduleShort(s: MarketSchedule): string {
-  return `${DAYS[s.day_of_week]} ${formatTime(s.opens_at)}–${formatTime(s.closes_at)}`;
+  return `${WEEKDAYS[s.day_of_week]} ${formatTime(s.opens_at)}–${formatTime(s.closes_at)}`;
 }
 
 // Import stores '2162834400' or '2162834400 x2705'.

@@ -23,6 +23,7 @@ import {
   getPublishedLocations,
 } from '@/lib/db/queries';
 import { formatEstablished } from '@/lib/format';
+import { hoursJsonLd } from '@/lib/hours';
 import { CATEGORY_LABELS } from '@/lib/locations';
 import { extractLinks } from '@/lib/rich-text';
 import { jsonLdHtml } from '@/lib/json-ld';
@@ -84,6 +85,7 @@ export default async function LocationPage({ params }: { params: Params }) {
     description: location.about_text || undefined,
     address: location.address ?? undefined,
     url: location.website ?? undefined,
+    openingHoursSpecification: hoursJsonLd(location.schedules),
     foundingDate: location.established ?? undefined,
     sameAs: sameAs.length ? sameAs : undefined,
     image: location.image_url ?? undefined,
