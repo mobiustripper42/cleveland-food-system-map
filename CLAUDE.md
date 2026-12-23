@@ -83,6 +83,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── contact-token.ts  # contact-form timing token (HMAC on BETTER_AUTH_SECRET; <3s or >24h = bot); getContactFormProps() = token + session defaults, per request
 │   ├── contact-limit.ts  # contact-form rate limits: takeContactSlot (5/hour per IP, 20/day per recipient; server-only)
 │   ├── client-ip.ts      # clientIp — rightmost public X-Forwarded-For address, IPv6 as /64 (tested)
+│   ├── security-headers.ts # HTTP security headers + CSP (pure; used by next.config.ts, tested)
 │   ├── json-ld.ts        # jsonLdHtml — the only safe way to inline JSON in a <script>
 │   └── utils.ts
 ├── proxy.ts              # Next 16 proxy (formerly middleware) — default-deny, optimistic session-cookie check
@@ -307,12 +308,16 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 
 - Inline JSON in a `<script>` (JSON-LD) goes through `jsonLdHtml` (`lib/json-ld.ts`), never raw `JSON.stringify`.
   Owners write `name`/About, so a raw `</script>` there is stored XSS that runs as any editor who views the page
+- HTTP headers: `lib/security-headers.ts`, applied to every path in `next.config.ts`, fixed at build time (needs the `R2_*` vars then).
+  Enforced: no framing, `base-uri`, `object-src`, nosniff, HSTS, referrer and permissions policies. The full CSP is report-only
+  (browser console; no collector) — a new outside origin must be added to it. No nonces: they don't work with prerendered pages,
+  so the CSP doesn't stop injected inline script
 
 Open items from the Dec 2026 review:
 
 - [x] Owners can read/publish any contact's PII by email (`attachContact` links claimed contacts; owners can set `show_*`) (#86)
 - [x] Rate-limit the contact form (token replayable 24h, no per-IP/recipient limit) (#87)
-- [ ] HTTP security headers in `next.config.ts` (frame-ancestors, nosniff, HSTS, Referrer/Permissions-Policy, report-only CSP) (#88)
+- [x] HTTP security headers in `next.config.ts` (frame-ancestors, nosniff, HSTS, Referrer/Permissions-Policy, report-only CSP) (#88)
 - [ ] Persistent BetterAuth rate limiting (`storage: 'database'`, stricter OTP send / sign-in rules) (#89)
 - [ ] Bound presigned upload size + global stray sweep (R2 signed content-length unverified) (#90)
 - [ ] Hygiene: pin `next`; `section` profile keeps arbitrary `<a target>` (#91)
