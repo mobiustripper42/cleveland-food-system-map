@@ -93,6 +93,16 @@ export const plotAvailability = pgEnum('plot_availability', [
   'waitlist',
 ]);
 
+// Benefit programs a market or farm can accept (locations.payment_programs).
+// Labels: PAYMENT_PROGRAMS in lib/locations.ts. A new key needs a migration
+// (the locations_programs_known check).
+export const paymentPrograms = [
+  'snap',
+  'produce_perks',
+  'wic',
+  'senior_fmnp',
+] as const;
+
 // Editors edit all; owners (location_owners) edit their own, but status and
 // sprout are editor-only — the app checks, and the locations_status_editor_only
 // and locations_sprout_editor_only triggers reject a change inside asUser()
@@ -111,6 +121,14 @@ export const locations = pgTable(
     sprout: boolean('sprout').notNull().default(false),
     // Plots open? Gardens only (check below); editors and owners set it.
     plots: plotAvailability('plots'),
+    // Benefits accepted. Never gardens (check below); editors and owners set
+    // it, with the day it was last confirmed (set if and only if any are).
+    payment_programs: text('payment_programs')
+      .array()
+      .$type<(typeof paymentPrograms)[number]>()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    programs_verified_on: date('programs_verified_on', { mode: 'string' }),
     lat: numeric('lat', { precision: 10, scale: 7, mode: 'number' }),
     lng: numeric('lng', { precision: 10, scale: 7, mode: 'number' }),
     // Split address; formatAddress() (lib/address.ts) joins it for display.
@@ -163,6 +181,18 @@ export const locations = pgTable(
     check(
       'locations_plots_garden_only',
       sql`${t.plots} is null or ${t.category} = 'garden'`,
+    ),
+    check(
+      'locations_programs_known',
+      sql`${t.payment_programs} <@ array['snap', 'produce_perks', 'wic', 'senior_fmnp']::text[]`,
+    ),
+    check(
+      'locations_programs_not_garden',
+      sql`cardinality(${t.payment_programs}) = 0 or ${t.category} <> 'garden'`,
+    ),
+    check(
+      'locations_programs_verified',
+      sql`(cardinality(${t.payment_programs}) = 0) = (${t.programs_verified_on} is null)`,
     ),
     check('locations_ward_positive', sql`${t.ward} > 0`),
     check('locations_state_format', sql`${t.state} ~ '^[A-Z]{2}$'`),

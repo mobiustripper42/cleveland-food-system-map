@@ -5,14 +5,16 @@ import { CategoryIcon } from '@/components/locations/category-icon';
 import { ContactCard } from '@/components/locations/contact-card';
 import { OpenStatus } from '@/components/locations/open-status';
 import { PlotsBadge } from '@/components/locations/plots-badge';
+import { ProgramBadges } from '@/components/locations/program-badges';
 import { SproutBadge } from '@/components/locations/sprout-badge';
 import { contactHref } from '@/lib/contact';
-import { directionsUrl, formatSchedule } from '@/lib/format';
+import { directionsUrl, formatEstablished, formatSchedule } from '@/lib/format';
 import {
   CATEGORY_COLORS,
   CATEGORY_LABELS,
   CATEGORY_ON_COLORS,
   contactLabel,
+  PAYMENT_PROGRAMS,
 } from '@/lib/locations';
 import type { Location } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -117,6 +119,7 @@ export default function LocationDetails({
           </span>
           <SproutBadge location={location} className="py-1" />
           <PlotsBadge location={location} className="py-1" />
+          <ProgramBadges location={location} className="py-1" />
         </div>
 
         {/* pr-12: clear of the panel's close button. */}
@@ -148,6 +151,22 @@ export default function LocationDetails({
               </li>
             ))}
           </ul>
+        )}
+
+        {location.programs_verified_on && (
+          <div className={detailClasses.field}>
+            {location.payment_programs.includes('produce_perks') && (
+              <p>
+                {PAYMENT_PROGRAMS.produce_perks.label}:{' '}
+                {PAYMENT_PROGRAMS.produce_perks.help}
+              </p>
+            )}
+            <p>
+              Benefits confirmed{' '}
+              {/* Month and year: a partial date, like `established`. */}
+              {formatEstablished(location.programs_verified_on.slice(0, 7))}
+            </p>
+          </div>
         )}
 
         {location.website && (

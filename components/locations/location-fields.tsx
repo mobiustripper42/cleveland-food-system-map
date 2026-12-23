@@ -16,7 +16,9 @@ import {
   PLOT_LABELS,
   SPROUT_LABEL,
   STATUS_LABELS,
+  takesPrograms,
 } from '@/lib/locations';
+import { ProgramFields } from './program-fields';
 import {
   findCoordinates,
   type FindCoordinatesResult,
@@ -59,7 +61,7 @@ function FormSection({
 
 /**
  * The location inputs (uncontrolled), shared by the create and edit forms,
- * in groups: Basics, Photo (edit only), Location, Online.
+ * (benefits too, for markets and farms) in groups: Basics, Photo (edit only), Location, Online.
  * Remount (change `key`) to reset them. `editor` adds the editor-only
  * fields (status, Sprout). `locationId` lets an owner use the
  * address lookup for their own location. `photo` is the edit form's photo
@@ -226,6 +228,15 @@ export function LocationFields({
             </p>
             {error('plots')}
           </div>
+        )}
+
+        {takesPrograms(category) && (
+          <ProgramFields
+            programs={defaults.payment_programs ?? []}
+            verifiedOn={defaults.programs_verified_on ?? null}
+            errors={errors}
+            onChange={onRichChange}
+          />
         )}
 
         {editor && category === 'garden' && (
@@ -465,8 +476,8 @@ function EventsUrlField({
     <div className="flex flex-col gap-1">
       <Label htmlFor="loc-events_url">Events calendar</Label>
       <p id="loc-events_url-help" className="text-sm text-muted-foreground">
-        A link to where this location lists its events, shown on its Events
-        tab. An Eventbrite organizer page (eventbrite.com/o/…) also brings its
+        A link to where this location lists its events, shown on its Events tab.
+        An Eventbrite organizer page (eventbrite.com/o/…) also brings its
         upcoming events in here, kept up to date automatically.
       </p>
       <Input
