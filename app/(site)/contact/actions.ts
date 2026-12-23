@@ -1,6 +1,9 @@
 'use server';
 
+import { headers } from 'next/headers';
+import { clientIp } from '@/lib/client-ip';
 import { CONTACT_LIMITS } from '@/lib/contact';
+import { takeContactSlot } from '@/lib/contact-limit';
 import { checkFormToken } from '@/lib/contact-token';
 import {
   getContactRecipient,
@@ -26,7 +29,8 @@ const oneLine = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
  * Emails a visitor's message. About a location: to its primary contact
  * (whose address the sender never sees until they reply), else to every
  * editor. General messages go to the editors. Spam traps (honeypot field,
- * timing token) answer "sent" and send nothing, so bots learn nothing.
+ * timing token) answer "sent" and send nothing, so bots learn nothing. Over
+ * a rate limit the sender is told: it may well be a real person.
  */
 export async function sendContactMessage(
   _prev: ContactState,
@@ -91,6 +95,15 @@ export async function sendContactMessage(
     : 'Sent to the site editors.';
 
   try {
+    const ip = clientIp((await headers()).get('x-forwarded-for'));
+    const over = await takeContactSlot(ip, primary ?? 'editors');
+    if (over) {
+      console.warn(`Contact form: over the ${over} limit`);
+      return {
+        status: 'error',
+        message: 'Too many messages right now. Try again later.',
+      };
+    }
     await sendEmail({
       to,
       replyTo: email,
