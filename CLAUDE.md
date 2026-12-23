@@ -66,7 +66,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── time-options.ts   # 15-minute choices for time selects
 │   ├── format.ts         # schedule/time/phone formatters, directionsUrl
 │   ├── browse.ts         # /locations URL state (`?category&status&q&view&open=1&sprout=1&ward=N&plots=yes|waitlist&accepts=snap`): parseBrowseParams, browseQuery, matchesQuery, matchesAdvanced (one rule for map + list)
-│   ├── site-url.ts       # SITE_URL (absolute origin from Vercel env) — metadataBase, sitemap, robots
+│   ├── site-url.ts       # SITE_URL (absolute origin: Vercel env, else `BETTER_AUTH_URL`; needed at build time) — metadataBase, sitemap, robots
 │   ├── address.ts        # street/city/state/zip helpers: formatAddress, parseOneLineAddress (client/server/scripts)
 │   ├── phone.ts          # normalizePhone — storage format for contact phones (client/server/scripts)
 │   ├── geocode.ts        # US Census geocoder (free, no key) + Cleveland bbox check — form lookup + import-kml
