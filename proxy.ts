@@ -19,8 +19,9 @@ function isPublic(pathname: string) {
     pathname === '/sitemap.xml' ||
     pathname === '/robots.txt' ||
     pathname.startsWith('/api/auth/') ||
-    // Bearer-secret gated in the handler (SiteGround cron).
-    pathname === '/api/cron/eventbrite'
+    // Bearer-secret gated in the handlers (SiteGround cron).
+    pathname === '/api/cron/eventbrite' ||
+    pathname === '/api/cron/uploads'
   );
 }
 

@@ -46,7 +46,8 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── login/            # Sign-in / sign-up page (email code default, passkey, password, Google, Facebook)
 │   ├── account/          # Signed-in users: contact info (own `contacts` row), passkeys
 │   ├── api/auth/[...all]/ # BetterAuth handler (all auth endpoints)
-│   └── api/cron/eventbrite/ # Eventbrite import for every linked published location (GET, `Authorization: Bearer $CRON_SECRET`; SiteGround cron every 6h)
+│   ├── api/cron/eventbrite/ # Eventbrite import for every linked published location (GET, `Authorization: Bearer $CRON_SECRET`; SiteGround cron every 6h)
+│   └── api/cron/uploads/ # Deletes unfinished uploads across the bucket (same secret; SiteGround cron daily; `?dry-run=1` lists them)
 ├── components/           # shadcn components + contact-form (+ StreamedContactForm for prerendered pages), login form, auth/logout buttons, nav-links; ui/rich-text-editor (Lexical, reusable — posts HTML in a hidden input; `content` prop = long-form toolbar: text size, rule, images + PDF links from Files), ui/rich-text/file-image-node (Lexical node for a library image), ui/calendar + ui/date-picker + ui/popover (react-day-picker month grid, no weekend tint; never native date/datetime inputs — Chrome's popup tints weekends red)
 │   ├── map/              # map-view (Leaflet), location-panel, category-filter, search-bar, advanced-filter (Filters button + panel: benefits, Sprout, plots, ward; map + list), open-today ("Open today" toggle + the "N have no hours listed" note), ward-outline (boundary of the filtered ward + zoom to fit) — client-only, via MapClient
 │   ├── events/           # event-item (one event + LocationEventList; no hooks), event-manager (editor list: add/edit/cancel/delete, inline form), event-form, event-when-fields (date picker + 15-min start/end selects, multi-day toggle; posts starts_at/ends_at Cleveland time)
@@ -72,6 +73,8 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── geocode.ts        # US Census geocoder (free, no key) + Cleveland bbox check — form lookup + import-kml
 │   ├── wards.ts          # wardAt/wardFor — council ward from lat/lng (point-in-polygon over wards-data.ts, generated, 2026 15-ward map; server/scripts only — the client loads wards-data only by dynamic import, in map/ward-outline)
 │   ├── files.ts          # location file kinds, accepted types, size limits, names, R2 key prefix (client + server)
+│   ├── cron.ts           # isCronRequest — the secret check for /api/cron/*
+│   ├── stray-files.ts    # findStrays — which bucket objects the daily sweep may delete (pure, tested)
 │   ├── upload-client.ts  # browser upload: scale images, XHR PUT with progress, startUpload/finishUpload
 │   ├── r2.ts             # Cloudflare R2 (aws4fetch, server-only): presigned PUT, HEAD, list, delete, prefix sweep
 │   ├── auth.ts           # BetterAuth server config (server-only)
@@ -169,7 +172,7 @@ See `.env.example`: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GO
 `FACEBOOK_CLIENT_ID/SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
 `R2_BUCKET`, `R2_PUBLIC_BASE_URL`, and optional file limits `LOCATION_MAX_FILES` (10), `LOCATION_MAX_STORAGE_MB` (250),
 `FILE_MAX_UPLOAD_MB` (10) — read server-side in `lib/file-limits.ts`, passed to the edit UI as props.
-`EVENTBRITE_TOKEN` (a private token from any Eventbrite account) and `CRON_SECRET` (16+ chars, gates `/api/cron/eventbrite`).
+`EVENTBRITE_TOKEN` (a private token from any Eventbrite account) and `CRON_SECRET` (16+ chars, gates `/api/cron/*` via `lib/cron.ts`).
 No `NEXT_PUBLIC_*` vars — nothing client-side needs config.
 
 `.env.local` and `.env.prod.local` (prod `DATABASE_URL`, for `db:migrate:prod` only) are gitignored. `.env.example` is committed with empty values.
@@ -265,10 +268,11 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
   file size. `startUpload` checks early; `finishUpload` checks again with the location row locked (`FOR UPDATE`) so
   concurrent uploads can't overshoot. App-enforced only — a trigger can't read env
 - Uploads (`lib/upload-client.ts`): images are scaled in the browser (≤1600px + ≤480px thumb, WebP else JPEG; the
-  picked file ≤ `FILE_MAX_UPLOAD_MB`, stored ≤2 MB), PDFs go as-is (≤ `FILE_MAX_UPLOAD_MB`). `startUpload` presigns PUTs, the browser PUTs to R2 (XHR for progress), then
+  picked file ≤ `FILE_MAX_UPLOAD_MB`, stored ≤2 MB), PDFs go as-is (≤ `FILE_MAX_UPLOAD_MB`). `startUpload` presigns PUTs for the exact declared size (R2 refuses any other), the browser PUTs to R2 (XHR for progress), then
   `finishUpload` HEAD-checks the objects and inserts the row. `sweepLibrary` (file-actions.ts) clears abandoned uploads
   older than 15 min, keeping every key the DB references — never call `sweepPrefix` on a library prefix without that
-  `keep` list. Never delete a `location_files` row without deleting its objects
+  `keep` list. The daily cron does the same for the whole bucket after 24h (`lib/stray-files.ts`), and stops if the bucket and
+  database don't match. Never delete a `location_files` row without deleting its objects
 - Events (`lib/events.ts`): times are instants shown and entered in Cleveland time (`America/New_York`, explicit everywhere —
   never the server's or viewer's zone). Descriptions follow the content-section file rules (`contentLibrary` + `sanitizeContent`;
   site-wide events have no library). Public queries (`getUpcomingEvents`, `getLocationEvents`) cache hourly under `EVENTS_TAG` +
@@ -322,7 +326,7 @@ Open items from the Dec 2026 review:
 - [x] Rate-limit the contact form (token replayable 24h, no per-IP/recipient limit) (#87)
 - [x] HTTP security headers in `next.config.ts` (frame-ancestors, nosniff, HSTS, Referrer/Permissions-Policy, report-only CSP) (#88)
 - [x] Persistent BetterAuth rate limiting (`storage: 'database'`, stricter OTP send / sign-in rules) (#89)
-- [ ] Bound presigned upload size + global stray sweep (R2 signed content-length unverified) (#90)
+- [x] Bound presigned upload size + global stray sweep (#90)
 - [ ] Hygiene: pin `next`; `section` profile keeps arbitrary `<a target>` (#91)
 
 ---
