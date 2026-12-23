@@ -26,13 +26,15 @@ function objectUrl(key = ''): URL {
 export const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
 
 /**
- * A PUT URL valid for 10 minutes. Content-Type and Cache-Control are signed,
- * so the browser must send exactly these headers. Size isn't signable here —
- * callers verify it with headObject() after the upload.
+ * A PUT URL valid for 10 minutes, for exactly `bytes` bytes. Content-Type,
+ * Cache-Control and Content-Length are signed: R2 refuses anything else. The
+ * browser must send the returned headers; it sets Content-Length itself (and
+ * won't let scripts), so that one isn't among them.
  */
 export async function presignPut(
   key: string,
   contentType: string,
+  bytes: number,
 ): Promise<{ url: string; headers: Record<string, string> }> {
   const url = objectUrl(key);
   url.searchParams.set('X-Amz-Expires', '600');
@@ -42,7 +44,7 @@ export async function presignPut(
   };
   const signed = await client.sign(url.toString(), {
     method: 'PUT',
-    headers,
+    headers: { ...headers, 'content-length': String(bytes) },
     aws: { signQuery: true, allHeaders: true },
   });
   return { url: signed.url, headers };

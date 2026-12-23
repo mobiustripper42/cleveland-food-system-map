@@ -103,6 +103,9 @@ function overLimit(
 
 class LimitError extends Error {}
 
+const validBytes = (n: unknown, max: number): n is number =>
+  Number.isInteger(n) && (n as number) > 0 && (n as number) <= max;
+
 type PresignedPut = {
   key: string;
   url: string;
@@ -115,7 +118,8 @@ export type StartUploadResult =
 /**
  * Step 1: presigned PUTs — a browser-scaled image + its thumbnail, or a PDF
  * as-is. Keys are generated here, under this location's prefix, so the
- * client can't choose where its bytes land.
+ * client can't choose where its bytes land. The declared sizes are signed, so
+ * R2 takes exactly that many bytes.
  */
 export async function startUpload(
   locationId: string,
@@ -129,7 +133,7 @@ export async function startUpload(
   const { maxUploadBytes } = getFileLimits();
 
   // Early, unlocked check so nobody uploads bytes that can't be kept;
-  // finishUpload checks again under a lock. Sizes here are client-reported.
+  // finishUpload checks again under a lock.
   const limit = overLimit(
     await libraryUsage(db, locationId),
     Number(file?.bytes) || 0,
@@ -137,7 +141,7 @@ export async function startUpload(
   if (limit) return { status: 'error', message: limit };
 
   if (file?.kind === 'document') {
-    if (!(file.bytes > 0 && file.bytes <= maxUploadBytes)) {
+    if (!validBytes(file.bytes, maxUploadBytes)) {
       return {
         status: 'error',
         message: `Files can be up to ${formatBytes(maxUploadBytes)}.`,
@@ -146,7 +150,7 @@ export async function startUpload(
     const key = `${base}.pdf`;
     return {
       status: 'ok',
-      full: { key, ...(await presignPut(key, DOCUMENT_TYPE)) },
+      full: { key, ...(await presignPut(key, DOCUMENT_TYPE, file.bytes)) },
       thumb: null,
     };
   }
@@ -154,19 +158,19 @@ export async function startUpload(
   if (file?.kind !== 'image' || !isImageType(file.contentType)) {
     return { status: 'error', message: 'Unsupported file type.' };
   }
-  if (!(
-    file.bytes > 0 &&
-    file.bytes <= Math.min(MAX_UPLOAD_BYTES, maxUploadBytes) &&
-    file.thumbBytes > 0
-  )) {
+  const maxImage = Math.min(MAX_UPLOAD_BYTES, maxUploadBytes);
+  if (
+    !validBytes(file.bytes, maxImage) ||
+    !validBytes(file.thumbBytes, maxImage)
+  ) {
     return { status: 'error', message: 'Image is too large after scaling.' };
   }
   const ext = IMAGE_TYPES[file.contentType];
   const fullKey = `${base}.${ext}`;
   const thumbKey = `${base}-thumb.${ext}`;
   const [full, thumb] = await Promise.all([
-    presignPut(fullKey, file.contentType),
-    presignPut(thumbKey, file.contentType),
+    presignPut(fullKey, file.contentType, file.bytes),
+    presignPut(thumbKey, file.contentType, file.thumbBytes),
   ]);
   return {
     status: 'ok',

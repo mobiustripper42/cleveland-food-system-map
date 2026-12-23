@@ -1,5 +1,5 @@
-import { timingSafeEqual } from 'node:crypto';
 import { revalidateTag } from 'next/cache';
+import { isCronRequest } from '@/lib/cron';
 import { EVENTS_TAG } from '@/lib/db/queries';
 import { syncableLocationIds, syncLocation } from '@/lib/eventbrite';
 
@@ -8,18 +8,9 @@ import { syncableLocationIds, syncLocation } from '@/lib/eventbrite';
  *   curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://<site>/api/cron/eventbrite
  * Syncs every published location with an Eventbrite organizer, one at a
  * time (gentle on the rate limit), then expires the event pages' cache.
- * Public in proxy.ts; the secret is the only gate.
  */
-function authorized(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || secret.length < 16) return false;
-  const given = Buffer.from(request.headers.get('authorization') ?? '');
-  const want = Buffer.from(`Bearer ${secret}`);
-  return given.length === want.length && timingSafeEqual(given, want);
-}
-
 export async function GET(request: Request) {
-  if (!authorized(request)) {
+  if (!isCronRequest(request)) {
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
   const ids = await syncableLocationIds();
