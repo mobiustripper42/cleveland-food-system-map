@@ -22,6 +22,7 @@ import { FieldError, FormStatus } from '@/components/ui/field-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { focusFirstInvalid } from '@/hooks/use-unsaved-changes-guard';
+import { exposed } from '@/lib/contact-listing';
 import type { ContactListing } from '@/lib/db/queries';
 import { formatPhone } from '@/lib/format';
 import {
@@ -156,11 +157,17 @@ export function PersonForm({
   const contact = person?.contact ?? null;
   const claimed = contact?.claimed ?? false;
   const editable = contact?.editable ?? true;
+  const publishable = contact?.publishable ?? true;
   // A location's first contact starts as its primary one.
   const initial = contact?.listing ?? {
     ...NEW_LISTING,
     is_primary: !otherPrimary,
   };
+
+  // Details this caller may not newly show; ones already public can stay.
+  const locked = (x: 'name' | 'email' | 'phone') =>
+    !publishable && !exposed(initial).includes(x);
+  const needsAlias = locked('name');
 
   const [isPrimary, setIsPrimary] = useState(initial.is_primary);
   const [role, setRole] = useState(effectiveRole(category, initial.role) ?? '');
@@ -218,7 +225,9 @@ export function PersonForm({
   const realEmail = editable ? email.trim() : (person?.email ?? '');
   const realPhone = editable ? phone.trim() : (person?.phone ?? '');
   const preview = {
-    name: showName ? publicName.trim() || realName || null : null,
+    name: showName
+      ? publicName.trim() || (needsAlias ? null : realName) || null
+      : null,
     email: showEmail && realEmail ? realEmail : null,
     phone:
       showPhone && realPhone ? (normalizePhone(realPhone) ?? realPhone) : null,
@@ -291,7 +300,9 @@ export function PersonForm({
                 >
                   {claimed
                     ? 'Locked: this contact is linked to an account, so its email follows their sign-in email.'
-                    : 'If we already have a contact with this email, their saved details are kept.'}
+                    : editor
+                      ? 'If we already have a contact with this email, their saved details are kept.'
+                      : 'Some emails can only be added by a site editor.'}
                 </p>
               )}
             </div>
@@ -414,6 +425,8 @@ export function PersonForm({
             <legend className="mb-1 font-medium">Shown publicly</legend>
             <p className="text-sm text-muted-foreground">
               Visitors see only what’s checked.
+              {!publishable &&
+                ' Only a site editor can make more of their details public.'}
             </p>
             <ShareBox
               name="show_name"
@@ -432,7 +445,8 @@ export function PersonForm({
                   name="public_name"
                   maxLength={PUBLIC_NAME_MAX}
                   autoComplete="off"
-                  placeholder={realName || 'e.g. Garden team'}
+                  aria-required={needsAlias || undefined}
+                  placeholder={(!needsAlias && realName) || 'e.g. Garden team'}
                   value={publicName}
                   onChange={(e) => edit(setPublicName)(e.currentTarget.value)}
                   aria-invalid={
@@ -450,7 +464,9 @@ export function PersonForm({
                   id={`${ids.publicName}-hint`}
                   className="text-sm text-muted-foreground"
                 >
-                  Optional. Leave blank to use their name.
+                  {needsAlias
+                    ? 'Required. Shown instead of their real name.'
+                    : 'Optional. Leave blank to use their name.'}
                 </p>
                 <PersonFieldError
                   state={state}
@@ -469,6 +485,7 @@ export function PersonForm({
               value={realEmail}
               checked={showEmail}
               onChange={edit(setShowEmail)}
+              locked={locked('email')}
             />
             <ShareBox
               name="show_phone"
@@ -476,6 +493,7 @@ export function PersonForm({
               value={realPhone && formatPhone(realPhone)}
               checked={showPhone}
               onChange={edit(setShowPhone)}
+              locked={locked('phone')}
             />
           </fieldset>
 
@@ -530,6 +548,7 @@ function ShareBox({
   checked,
   onChange,
   allowEmpty,
+  locked,
 }: {
   name: string;
   label: string;
@@ -537,17 +556,19 @@ function ShareBox({
   checked: boolean;
   onChange: (checked: boolean) => void;
   allowEmpty?: boolean;
+  /** Private, and this caller may not change that. */
+  locked?: boolean;
 }) {
-  const empty = !value && !allowEmpty;
+  const off = locked || (!value && !allowEmpty);
   return (
-    <Label className={`${CHECK_LABEL} ${empty ? 'cursor-not-allowed' : ''}`}>
+    <Label className={`${CHECK_LABEL} ${off ? 'cursor-not-allowed' : ''}`}>
       <input
         type="checkbox"
         name={name}
         className={CHECKBOX}
-        // An empty field can still be unchecked, never checked.
+        // An empty or locked field can still be unchecked, never checked.
         checked={checked}
-        disabled={empty && !checked}
+        disabled={off && !checked}
         onChange={(e) => onChange(e.currentTarget.checked)}
       />
       <span className="min-w-0">

@@ -78,6 +78,7 @@ Lightweight admin UI for 2–5 authorized editors.
 │   ├── auth-client.ts    # BetterAuth React client, for 'use client' code
 │   ├── session.ts        # getSession() — the one way server code reads the session
 │   ├── email.ts          # Resend sender (one-time codes, contact form)
+│   ├── contact-listing.ts # exposed/newlyExposed — which of a contact's own details a listing makes public (pure, client + server; tested)
 │   ├── contact.ts        # CONTACT_LIMITS, contactHref (client + server)
 │   ├── contact-token.ts  # contact-form timing token (HMAC on BETTER_AUTH_SECRET; <3s or >24h = bot); getContactFormProps() = token + session defaults, per request
 │   ├── json-ld.ts        # jsonLdHtml — the only safe way to inline JSON in a <script>
@@ -135,7 +136,10 @@ Authorization (app-enforced — no RLS, no DB roles; SiteGround can't `CREATE RO
 - Owners (row in `location_owners`): read + edit their own locations' content, files, contact links and listings — not
   `status` or `sprout` (the app drops them; the `locations_status_editor_only` / `locations_sprout_editor_only` triggers
   reject them too — an owner may only clear `sprout` by moving the location out of `garden`). They edit a contact's details only if
-  it's unclaimed and every location it's on is theirs (`ownsAllContactLocations` in queries.ts, `mayEdit` in people-actions)
+  it's unclaimed and every location it's on is theirs (`ownsAllContactLocations` in queries.ts, `mayEdit` in people-actions).
+  They may newly show a contact's real name/email/phone only if they may edit it or it's their own (`ownerMayPublish`; a "Show as"
+  name is always fine), and link by email only their own contact or an unclaimed one already on a location of theirs. An email
+  belonging to another contact or verified account gets one neutral refusal (`EMAIL_REFUSED`) — never say which
 - Events: editors + that location's owners add/edit/cancel/delete a location's events (`authorize()` in events/actions.ts;
   writes re-check the event's `location_id`). Site-wide events (`location_id` null) are editors only
 - Signed-in users: their own contact (`where user_id = them`) on `/account`
@@ -302,7 +306,7 @@ protan/deutan simulation. White text on amber fails contrast — use `CATEGORY_O
 
 Open items from the Dec 2026 review:
 
-- [ ] Owners can read/publish any contact's PII by email (`attachContact` links claimed contacts; owners can set `show_*`) (#86)
+- [x] Owners can read/publish any contact's PII by email (`attachContact` links claimed contacts; owners can set `show_*`) (#86)
 - [ ] Rate-limit the contact form (token replayable 24h, no per-IP/recipient limit) (#87)
 - [ ] HTTP security headers in `next.config.ts` (frame-ancestors, nosniff, HSTS, Referrer/Permissions-Policy, report-only CSP) (#88)
 - [ ] Persistent BetterAuth rate limiting (`storage: 'database'`, stricter OTP send / sign-in rules) (#89)
