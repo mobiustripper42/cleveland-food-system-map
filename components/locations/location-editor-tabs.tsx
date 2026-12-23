@@ -3,6 +3,7 @@
 import {
   BookOpen,
   CalendarDays,
+  Clock,
   FileText,
   History,
   Images,
@@ -21,11 +22,13 @@ import type { EditableLocation } from '@/lib/types';
 import { LocationContentForm } from './location-content-form';
 import { LocationEditForm } from './location-edit-form';
 import { LocationFiles } from './location-files';
+import { LocationHoursForm } from './location-hours-form';
 import { LocationPeople } from './location-people';
 import { ProfilePhotoField } from './profile-photo-field';
 
 const ICONS: Record<EditorTab, typeof FileText> = {
   details: FileText,
+  hours: Clock,
   about: BookOpen,
   history: History,
   events: CalendarDays,
@@ -47,6 +50,7 @@ export function LocationEditorTabs({
 }) {
   const {
     location,
+    schedules,
     content,
     files,
     fileUses,
@@ -81,6 +85,7 @@ export function LocationEditorTabs({
 
   const labels: Record<EditorTab, string> = {
     details: 'Details',
+    hours: 'Hours',
     ...CONTENT_SECTION_LABELS,
     events: 'Events',
     files: 'Files',
@@ -98,7 +103,7 @@ export function LocationEditorTabs({
       {/* Sticky so switching is one tap away from anywhere in a long form. */}
       <TabsList
         aria-label="Edit sections"
-        className="sticky top-0 z-10 grid grid-cols-3 bg-background sm:grid-cols-6 md:flex"
+        className="sticky top-0 z-10 grid grid-cols-4 bg-background lg:flex"
       >
         {EDITOR_TABS.map((t) => {
           const Icon = ICONS[t];
@@ -106,15 +111,15 @@ export function LocationEditorTabs({
             <TabsTrigger
               key={t}
               value={t}
-              className="gap-1 px-1 md:gap-1.5 md:px-4"
+              className="gap-1 px-1 lg:gap-1.5 lg:px-4"
             >
               <Icon
                 aria-hidden
-                className="hidden size-4 shrink-0 min-[360px]:block"
+                className="hidden size-4 shrink-0 min-[480px]:block"
               />
               {labels[t]}
               {counts[t] !== undefined && (
-                <span className="hidden rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground min-[400px]:inline">
+                <span className="hidden rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground min-[440px]:inline">
                   {counts[t]}
                 </span>
               )}
@@ -146,6 +151,14 @@ export function LocationEditorTabs({
             />
           }
           onDirtyChange={markDirty.details}
+        />
+      </TabsContent>
+
+      <TabsContent value="hours" forceMount className="max-w-3xl">
+        <LocationHoursForm
+          locationId={location.id}
+          schedules={schedules}
+          onDirtyChange={markDirty.hours}
         />
       </TabsContent>
 

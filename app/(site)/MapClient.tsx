@@ -7,11 +7,14 @@ import {
   AdvancedFilterPanel,
 } from '@/components/map/advanced-filter';
 import CategoryFilter from '@/components/map/category-filter';
+import { OpenTodayButton, OpenTodayNote } from '@/components/map/open-today';
 import SearchBar from '@/components/map/search-bar';
 import LocationPanel from '@/components/map/location-panel';
+import { useClevelandNow } from '@/hooks/use-cleveland-now';
 import { useDebounced } from '@/hooks/use-debounced';
 import useIsDesktop from '@/hooks/use-is-desktop';
 import {
+  isUnlisted,
   matchesAdvanced,
   matchesQuery,
   NO_ADVANCED,
@@ -113,9 +116,15 @@ export default function MapClient({
     }
   }, []);
 
-  const filtered = locations.filter(
-    (l) => matchesQuery(l, debouncedQuery) && matchesAdvanced(l, advanced),
-  );
+  const now = useClevelandNow();
+  const byQuery = locations.filter((l) => matchesQuery(l, debouncedQuery));
+  const filtered = byQuery.filter((l) => matchesAdvanced(l, advanced, now));
+  const unlisted = byQuery.filter(
+    (l) =>
+      isUnlisted(l) &&
+      activeCategories.includes(l.category) &&
+      matchesAdvanced(l, { ...advanced, openToday: false }, now),
+  ).length;
 
   const counts: Record<Category, number> = {
     garden: filtered.filter((l) => l.category === 'garden').length,
@@ -144,12 +153,18 @@ export default function MapClient({
         counts={counts}
         onChange={setActiveCategories}
         extra={
-          <AdvancedFilterButton
-            value={advanced}
-            open={filtersOpen}
-            onToggle={() => setFiltersOpen((o) => !o)}
-            controls={filtersId}
-          />
+          <>
+            <OpenTodayButton
+              on={advanced.openToday}
+              onChange={(openToday) => setAdvanced({ ...advanced, openToday })}
+            />
+            <AdvancedFilterButton
+              value={advanced}
+              open={filtersOpen}
+              onToggle={() => setFiltersOpen((o) => !o)}
+              controls={filtersId}
+            />
+          </>
         }
       />
       {filtersOpen && (
@@ -160,6 +175,11 @@ export default function MapClient({
           wards={wardsIn(locations)}
         />
       )}
+      <OpenTodayNote
+        on={advanced.openToday}
+        shown={activeCategories.reduce((n, c) => n + counts[c], 0)}
+        unlisted={unlisted}
+      />
       {nearest && !isDesktop && (
         <button
           type="button"

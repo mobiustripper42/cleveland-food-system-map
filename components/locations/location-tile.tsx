@@ -4,6 +4,7 @@ import { CATEGORY_COLORS, CATEGORY_LABELS } from '@/lib/locations';
 import type { EditAccess, Location } from '@/lib/types';
 import { CategoryIcon } from './category-icon';
 import EditLink from './edit-link';
+import { OpenStatus } from './open-status';
 import { PlotsBadge } from './plots-badge';
 import { SproutBadge } from './sprout-badge';
 
@@ -72,6 +73,7 @@ export function LocationTile({
         {location.address && (
           <p className="text-sm text-muted-foreground">{location.address}</p>
         )}
+        <OpenStatus location={location} />
         {location.schedules.length > 0 && (
           <p className="text-sm text-muted-foreground">
             {location.schedules.map(formatScheduleShort).join(' · ')}
@@ -115,6 +117,7 @@ export function LocationRow({
           {location.address}
         </span>
       )}
+      <OpenStatus location={location} className="sm:shrink-0" />
       <EditLink
         access={editAccess}
         id={location.id}

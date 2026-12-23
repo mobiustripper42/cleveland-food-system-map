@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { CategoryIcon } from '@/components/locations/category-icon';
 import { ContactCard } from '@/components/locations/contact-card';
+import { OpenStatus } from '@/components/locations/open-status';
 import { PlotsBadge } from '@/components/locations/plots-badge';
 import { SproutBadge } from '@/components/locations/sprout-badge';
 import { contactHref } from '@/lib/contact';
@@ -138,6 +139,17 @@ export default function LocationDetails({
           </p>
         )}
 
+        <OpenStatus location={location} className="my-1 text-base md:text-sm" />
+        {location.schedules.length > 0 && (
+          <ul className="mb-2 list-none p-0" aria-label="Hours">
+            {location.schedules.map((s) => (
+              <li key={s.id} className={detailClasses.field}>
+                {formatSchedule(s)}
+              </li>
+            ))}
+          </ul>
+        )}
+
         {location.website && (
           <p className={detailClasses.field}>
             <a
@@ -180,16 +192,6 @@ export default function LocationDetails({
               Send a message
             </Link>
           </p>
-        )}
-
-        {location.schedules.length > 0 && (
-          <ul className="mt-3 list-none p-0" aria-label="Hours">
-            {location.schedules.map((s) => (
-              <li key={s.id} className={detailClasses.field}>
-                {formatSchedule(s)}
-              </li>
-            ))}
-          </ul>
         )}
 
         {shown.length > 0 && (

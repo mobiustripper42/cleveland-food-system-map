@@ -787,7 +787,7 @@ export async function getLocationForEdit(id: string) {
   if (!session || !(await canEditLocation(id))) return null;
   const editor = await isEditor();
 
-  const [[row], fileRows, contactRows, eventRows] = await Promise.all([
+  const [[row], fileRows, contactRows, eventRows, hours] = await Promise.all([
     db
       .select({
         id: locations.id,
@@ -851,6 +851,11 @@ export async function getLocationForEdit(id: string) {
       .from(events)
       .where(eq(events.location_id, id))
       .orderBy(desc(events.starts_at), desc(events.id)),
+    db
+      .select(scheduleColumns)
+      .from(marketSchedules)
+      .where(eq(marketSchedules.location_id, id))
+      .orderBy(asc(marketSchedules.day_of_week), asc(marketSchedules.opens_at)),
   ]);
   if (!row) return null;
 
@@ -875,6 +880,7 @@ export async function getLocationForEdit(id: string) {
   const files = fileRows.map(toEditorFile);
   return {
     location,
+    schedules: hours,
     // Rich-text sections, rendered so the editor shows the images; kept out of
     // `location` so saving one doesn't remount the Details form.
     content: {

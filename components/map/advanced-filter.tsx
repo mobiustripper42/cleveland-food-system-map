@@ -159,7 +159,9 @@ export function AdvancedFilterPanel({
       {advancedCount(value) > 0 && (
         <button
           type="button"
-          onClick={() => onChange(NO_ADVANCED)}
+          onClick={() =>
+            onChange({ ...NO_ADVANCED, openToday: value.openToday })
+          }
           className="link inline-flex min-h-11 cursor-pointer items-center text-sm"
         >
           Clear filters

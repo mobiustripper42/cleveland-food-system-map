@@ -1,17 +1,20 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
+import { useClevelandNow } from '@/hooks/use-cleveland-now';
 import { useDebounced } from '@/hooks/use-debounced';
 import {
   AdvancedFilterButton,
   AdvancedFilterPanel,
 } from '@/components/map/advanced-filter';
 import CategoryFilter from '@/components/map/category-filter';
+import { OpenTodayButton, OpenTodayNote } from '@/components/map/open-today';
 import SearchBar from '@/components/map/search-bar';
 import {
   advancedCount,
   browseQuery,
   DEFAULT_STATUSES,
+  isUnlisted,
   matchesAdvanced,
   matchesQuery,
   NO_ADVANCED,
@@ -82,9 +85,16 @@ export default function LocationsBrowser({
   }, [categories, activeStatuses, debouncedQuery, view, advanced]);
 
   const all = [...locations, ...managed];
-  const byName = all.filter(
-    (l) => matchesQuery(l, debouncedQuery) && matchesAdvanced(l, advanced),
-  );
+  const now = useClevelandNow();
+  const byQuery = all.filter((l) => matchesQuery(l, debouncedQuery));
+  const byName = byQuery.filter((l) => matchesAdvanced(l, advanced, now));
+  const unlisted = byQuery.filter(
+    (l) =>
+      isUnlisted(l) &&
+      categories.includes(l.category) &&
+      activeStatuses.includes(l.status) &&
+      matchesAdvanced(l, { ...advanced, openToday: false }, now),
+  ).length;
   const statusCounts = { published: 0, draft: 0, archived: 0 } as Record<
     LocationStatus,
     number
@@ -116,12 +126,18 @@ export default function LocationsBrowser({
         counts={counts}
         onChange={setCategories}
         extra={
-          <AdvancedFilterButton
-            value={advanced}
-            open={filtersOpen}
-            onToggle={() => setFiltersOpen((o) => !o)}
-            controls={filtersId}
-          />
+          <>
+            <OpenTodayButton
+              on={advanced.openToday}
+              onChange={(openToday) => setAdvanced({ ...advanced, openToday })}
+            />
+            <AdvancedFilterButton
+              value={advanced}
+              open={filtersOpen}
+              onToggle={() => setFiltersOpen((o) => !o)}
+              controls={filtersId}
+            />
+          </>
         }
       />
       {filtersOpen && (
@@ -132,6 +148,12 @@ export default function LocationsBrowser({
           wards={wardsIn(all)}
         />
       )}
+
+      <OpenTodayNote
+        on={advanced.openToday}
+        shown={shown.length}
+        unlisted={unlisted}
+      />
 
       {canFilterStatus && (
         <div className="flex flex-wrap items-center gap-2 px-3 pt-2">
@@ -185,6 +207,7 @@ export default function LocationsBrowser({
           <p>No locations match.</p>
           {(query ||
             categories.length < CATEGORIES.length ||
+            advanced.openToday ||
             advancedCount(advanced) > 0) && (
             <button
               type="button"
